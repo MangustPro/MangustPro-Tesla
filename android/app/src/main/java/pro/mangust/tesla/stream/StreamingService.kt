@@ -265,11 +265,16 @@ class StreamingService : Service() {
         val pm = packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
-        val arr = JSONArray()
-        for (ri in resolved.take(100)) {
+        val seen = HashSet<String>()
+        val items = resolved.mapNotNull { ri ->
             val pkg = ri.activityInfo.packageName
-            if (pkg == packageName) continue
-            val label = ri.loadLabel(pm)?.toString() ?: pkg
+            if (pkg == packageName || !seen.add(pkg)) return@mapNotNull null
+            val label = ri.loadLabel(pm)?.toString()?.trim().takeUnless { it.isNullOrEmpty() } ?: pkg
+            Triple(pkg, label, ri)
+        }.sortedBy { it.second.lowercase() }
+
+        val arr = JSONArray()
+        for ((pkg, label, ri) in items) {
             val iconB64 = drawableToWebpBase64(ri.loadIcon(pm))
             arr.put(JSONObject().apply {
                 put("id", pkg)
