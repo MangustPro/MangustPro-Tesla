@@ -829,11 +829,31 @@ function bindUi() {
   $('appSearch').oninput = (e) => renderApps(e.target.value);
   $('btnCloseAllTasks').onclick = () => sendControl({ cmd: 'close_all_tasks' });
 
+  const normalizeLocalWs = (raw) => {
+    const val = raw.trim();
+    if (!val) return '';
+    if (/^wss?:\/\//i.test(val)) return val;
+    const host = val.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
+    return location.protocol === 'https:' ? `wss://${host}:8443/stream` : `ws://${host}:8080/stream`;
+  };
+  const extractHost = (raw) => raw.trim().replace(/^(https?|wss?):\/\//i, '').split('/')[0].split(':')[0] || '192.168.43.1';
+
   $('btnConnectLocal').onclick = () => {
-    const url = $('inputLocalUrl').value.trim();
-    if (!url) return;
+    const raw = $('inputLocalUrl').value.trim();
+    if (!raw) return;
+    const url = normalizeLocalWs(raw);
+    $('inputLocalUrl').value = url;
     saved.localUrl = url; persist();
     transport.connectLocal(url);
+  };
+  $('btnTrustCert').onclick = () => {
+    const host = extractHost($('inputLocalUrl').value);
+    window.open(`https://${host}:8443/`, '_blank');
+    showToast(`Підтвердіть локальний сертифікат на https://${host}:8443 та поверніться сюди`);
+  };
+  $('btnOpenDirectHttp').onclick = () => {
+    const host = extractHost($('inputLocalUrl').value);
+    window.location.href = `http://${host}:8080/`;
   };
   $('btnAutoDiscover').onclick = () => transport.autoDiscover();
   $('btnStartCloudPair').onclick = startCloudPairing;
