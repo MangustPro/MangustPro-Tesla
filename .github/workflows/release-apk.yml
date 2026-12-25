@@ -60,10 +60,13 @@ jobs:
           rm -f ../android/app/src/main/jniLibs/arm64-v8a/libmangust_tesla.h
 
       - name: Decode Signing Keystore (if configured)
-        if: ${{ secrets.MANGUST_KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.MANGUST_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p android/keystore
-          echo "${{ secrets.MANGUST_KEYSTORE_BASE64 }}" | base64 -d > android/keystore/mangustpro.jks
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p android/keystore
+            echo "$KEYSTORE_B64" | base64 -d > android/keystore/mangustpro.jks
+          fi
 
       - name: Build MangustPro.apk
         working-directory: android
