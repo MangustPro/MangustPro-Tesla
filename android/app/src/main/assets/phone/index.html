@@ -280,7 +280,10 @@
         ? currentState.statusMessage
         : 'Окремий віртуальний дисплей через бездротове налагодження (без дублювання екрана — телефон завжди залишається вільним!).';
 
-      document.getElementById('urlBox').innerHTML = 'HTTP (локально): ' + currentState.playerUrl + '<br/>HTTPS/WSS (TLS): ' + currentState.tlsUrl;
+      document.getElementById('urlBox').innerHTML =
+        '🌐 Сайт Web Player: https://mangustpro.github.io/MangustPro-Tesla/<br/>' +
+        '📶 Локально (HTTP): ' + currentState.playerUrl + '<br/>' +
+        '🔒 Локально (WSS): ' + currentState.tlsUrl;
       document.getElementById('usbBox').innerHTML = '💻 Тест на ноутбуці по USB:<br/>' + currentState.usbCmd + ' → http://127.0.0.1:' + currentState.port;
 
       document.getElementById('dotVd').classList.toggle('ok', !!currentState.independentDisplay);
