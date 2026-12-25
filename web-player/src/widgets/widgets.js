@@ -65,7 +65,7 @@ export class WidgetsController {
     const now = new Date();
     const timeStr = now.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
     const dateStr = now.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' });
-    const bat = state.phoneBattery != null ? state.phoneBattery : 88;
+    const bat = state.phoneBattery;
 
     container.innerHTML = configList
       .map((item) => {
@@ -84,9 +84,9 @@ export class WidgetsController {
             return `<article class="w-card ${sizeCls}" data-widget="phone">
               <div class="w-head"><span>Телефон</span>${ICONS.phone}</div>
               <div>
-                <div class="w-value">${bat}%</div>
-                <div class="w-sub" style="margin-top:4px">${state.connected ? `Телефон підключено · ${state.fps || 0} FPS` : 'Телефон підключено'}</div>
-                <div class="bat-track"><div class="bat-fill" style="width:${Math.max(4, Math.min(100, bat))}%"></div></div>
+                <div class="w-value">${bat != null ? `${bat}%` : '—%'}</div>
+                <div class="w-sub" style="margin-top:4px">${state.connected ? `Телефон підключено · ${state.fps || 0} FPS` : 'Не підключено'}</div>
+                <div class="bat-track"><div class="bat-fill" style="width:${bat != null ? Math.max(4, Math.min(100, bat)) : 0}%"></div></div>
               </div>
             </article>`;
 
@@ -99,7 +99,7 @@ export class WidgetsController {
                 <button type="button" class="tesla-tile-btn" data-wcmd="frunk">${ICONS.frunk}<span>Капот</span></button>
                 <button type="button" class="tesla-tile-btn" data-wcmd="trunk">${ICONS.trunk}<span>Багажник</span></button>
               </div>
-              <div class="w-foot">Захищений доступ · PIN · ${state.vehicle.batteryLevel ?? 78}% (${state.vehicle.rangeKm ?? 362} км)</div>
+              <div class="w-foot">Захищений доступ · PIN · ${state.vehicle.batteryLevel != null ? `${state.vehicle.batteryLevel}%` : '—%'} (${state.vehicle.rangeKm != null ? Math.round(state.vehicle.rangeKm) : '—'} км)</div>
             </article>`;
 
           case 'trip':
