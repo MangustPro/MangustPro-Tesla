@@ -16,6 +16,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.charset.StandardCharsets
@@ -100,13 +102,29 @@ class UnifiedStreamServer(
             subject,
             id.keyPair.public
         )
-        val sans = GeneralNames(arrayOf(
+        val sanList = mutableListOf(
             GeneralName(GeneralName.dNSName, "localhost"),
             GeneralName(GeneralName.dNSName, "mangustpro.local"),
             GeneralName(GeneralName.iPAddress, "127.0.0.1"),
             GeneralName(GeneralName.iPAddress, "192.168.43.1"),
             GeneralName(GeneralName.iPAddress, "192.168.137.1"),
-        ))
+        )
+        try {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                if (!iface.isUp || iface.isLoopback) continue
+                val addrs = iface.inetAddresses
+                while (addrs.hasMoreElements()) {
+                    val addr = addrs.nextElement()
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        val ip = addr.hostAddress ?: continue
+                        sanList.add(GeneralName(GeneralName.iPAddress, ip))
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        val sans = GeneralNames(sanList.toTypedArray())
         builder.addExtension(Extension.subjectAlternativeName, false, sans)
         val signer = JcaContentSignerBuilder("SHA256withRSA").build(id.privateKey)
         val cert = JcaX509CertificateConverter().getCertificate(builder.build(signer))
@@ -323,7 +341,8 @@ class UnifiedStreamServer(
         private val socket: Socket,
         private val output: OutputStream,
     ) {
-        private val lock = Any()
+        private val sendExec = Executors.newSingleThreadExecutor()
+        @Volatile private var closed = false
 
         fun sendBinary(payload: ByteArray) {
             val len = payload.size
@@ -348,19 +367,26 @@ class UnifiedStreamServer(
         }
 
         fun sendRaw(frame: ByteArray) {
-            synchronized(lock) {
-                try {
-                    if (!socket.isClosed) {
+            if (closed || socket.isClosed) return
+            try {
+                sendExec.execute {
+                    if (closed || socket.isClosed) return@execute
+                    try {
                         output.write(frame)
                         output.flush()
+                    } catch (e: Exception) {
+                        DiagnosticsLog.log("Server", "WS send error: ${e.javaClass.simpleName}: ${e.message}")
+                        close()
                     }
-                } catch (_: Exception) {
-                    close()
                 }
+            } catch (_: Exception) {
             }
         }
 
         fun close() {
+            if (closed) return
+            closed = true
+            try { sendExec.shutdownNow() } catch (_: Exception) {}
             try { socket.close() } catch (_: Exception) {}
         }
     }
