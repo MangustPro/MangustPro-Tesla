@@ -20,6 +20,7 @@ class LocalAdbClient(private val context: Context) {
     @Volatile var pairingHost: String = "127.0.0.1"; private set
     @Volatile var pairingPort: Int = -1; private set
     @Volatile var adbAuthorized: Boolean = false; private set
+    @Volatile var lastPairError: String = ""; private set
 
     private var connectListener: NsdManager.DiscoveryListener? = null
     private var pairingListener: NsdManager.DiscoveryListener? = null
@@ -73,26 +74,36 @@ class LocalAdbClient(private val context: Context) {
 
     /** Pairs MangustPro's RSA key with Android's wireless adbd using the 6-digit code via SPAKE2. */
     fun pairWithCode(code: String): Boolean {
-        val port = pairingPort
-        if (port <= 0) {
-            DiagnosticsLog.log("LocalAdb", "No pairing port discovered yet — open 'Pair device with pairing code' in Developer Options")
-            return false
+        val (ok, _) = pairManual(pairingHost, pairingPort, code)
+        return ok
+    }
+
+    /** Manual or NSD-assisted pairing that returns detailed (success, message) for in-app feedback. */
+    fun pairManual(host: String, port: Int, code: String): Pair<Boolean, String> {
+        val targetPort = if (port > 0) port else pairingPort
+        if (targetPort <= 0) {
+            val msg = "Не знайдено порт спарення. Вкажіть порт вручну або відкрийте «Підключити за кодом»."
+            lastPairError = msg
+            DiagnosticsLog.log("LocalAdb", msg)
+            return false to msg
         }
-        val hosts = listOf(pairingHost, "127.0.0.1").distinct()
+        val hosts = listOf(host.ifBlank { pairingHost }, pairingHost, "127.0.0.1").filter { it.isNotBlank() }.distinct()
         var ok = false
         for (h in hosts) {
-            DiagnosticsLog.log("LocalAdb", "Attempting SPAKE2 pairing on $h:$port")
-            if (pairingClient.pair(h, port, code)) {
+            DiagnosticsLog.log("LocalAdb", "Attempting SPAKE2 pairing on $h:$targetPort")
+            if (pairingClient.pair(h, targetPort, code)) {
                 ok = true
                 break
             }
         }
         if (!ok) {
-            DiagnosticsLog.log("LocalAdb", "SPAKE2 pairing failed across hosts=$hosts port=$port")
-        } else if (connectPort > 0) {
-            ensureConnected()
+            lastPairError = pairingClient.lastError.ifBlank { "Помилка SPAKE2 ($hosts:$targetPort)" }
+            DiagnosticsLog.log("LocalAdb", "SPAKE2 pairing failed across hosts=$hosts port=$targetPort: $lastPairError")
+            return false to lastPairError
         }
-        return ok
+        lastPairError = ""
+        if (connectPort > 0) ensureConnected()
+        return true to "Успішно спарено! Бездротовий ADB готовий."
     }
 
     /** Connects to local adbd over TLSv1.3 using the authorized RSA keypair. */
