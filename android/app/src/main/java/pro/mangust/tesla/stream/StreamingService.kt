@@ -133,9 +133,19 @@ class StreamingService : Service() {
                         statusMessage = "Окремий віртуальний дисплей активний (телефон вільний!)"
                         DiagnosticsLog.log("Streaming", "Independent VirtualDisplay active on shell UID 2000")
                         updateNotification("Віртуальний дисплей активний · HTTP:${settings.serverPort}")
+                        sendJsonToClients(JSONObject().apply {
+                            put("type", "shell_ready")
+                            put("ok", true)
+                            put("displayId", 1)
+                        })
                     } else {
                         statusMessage = "Увімкніть «Бездротове налагодження» і виконайте спарення в майстрі"
                         updateNotification("Потрібне спарення бездротового налагодження")
+                        sendJsonToClients(JSONObject().apply {
+                            put("type", "shell_ready")
+                            put("ok", false)
+                            put("displayId", 0)
+                        })
                     }
                 }
             }
@@ -149,9 +159,14 @@ class StreamingService : Service() {
 
     private fun onClientConnected(client: UnifiedStreamServer.ClientSession) {
         updateNotification("Підключено клієнтів: ${server.clientCount}")
+        client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
+            put("type", "shell_ready")
+            put("ok", shellClient.active)
+            put("displayId", if (shellClient.active) 1 else 0)
+        }))
         if (shellClient.active) {
-            shellClient.sendToShell(Protocol.encodeServerJson(JSONObject().put("cmd", "request_keyframe")))
-            shellClient.sendToShell(Protocol.encodeServerJson(JSONObject().put("cmd", "list_tasks")))
+            shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "request_keyframe")))
+            shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "list_tasks")))
         }
         sendInstalledApps(client)
         broadcastPhoneBattery()
@@ -227,9 +242,8 @@ class StreamingService : Service() {
                 }
             } else {
                 client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
-                    put("type", "vehicle_result")
-                    put("ok", false)
-                    put("message", "Виконайте спарення «Бездротове налагодження» у MangustPro для окремого дисплея")
+                    put("type", "shell_required")
+                    put("message", "Спершу виконайте 1-разове спарення «Бездротове налагодження» у додатку MangustPro на телефоні, щоб запускати додатки на окремому віртуальному дисплеї.")
                 }))
             }
             return
