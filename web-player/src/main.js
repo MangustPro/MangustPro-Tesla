@@ -1,5 +1,7 @@
 /**
- * MangustPro Web Player — Clean Tesla-Native Launcher & Stream Controller
+ * MangustPro Web Player — Real-Apps Tesla-Native Launcher & Stream Controller
+ * ZERO fake placeholder apps: shows clean Connection screen until connected,
+ * then populates the Home Screen & Library with the user's REAL installed Android apps & icons.
  */
 
 import {
@@ -14,53 +16,42 @@ import { mountLaptopTester } from './tools/laptop-tester.js';
 
 const $ = (id) => document.getElementById(id);
 
-// Crisp vector SVG app icons (Apple / Tesla style, zero fuzzy emoji boxes!)
-const VECTOR_ICONS = {
-  'com.google.android.apps.maps': `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#2d4f3c"/><path d="M0 16 L64 48 L64 64 L0 64 Z" fill="#4f825b"/><path d="M18 0 L48 64" stroke="#f7cf52" stroke-width="7"/><path d="M0 44 L64 16" stroke="#e2e8f0" stroke-width="5"/><circle cx="34" cy="28" r="9" fill="#3b82f6" stroke="#fff" stroke-width="3"/></svg>`,
-  'com.google.android.apps.youtube.music': `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#2b1b26"/><path d="M26 42V20l18-4v22" fill="none" stroke="#ff6b8b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="21" cy="43" r="6" fill="#ff6b8b"/><circle cx="39" cy="39" r="6" fill="#ff6b8b"/></svg>`,
-  'com.spotify.music': `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#4ade80"/><path d="M18 25c9-2.8 19-2.4 28 1.4M20 33c7.5-2.2 16-1.8 23.5 1.4M22 40.5c6-1.6 13-1.2 19 1.3" fill="none" stroke="#0d1712" stroke-width="3.6" stroke-linecap="round"/></svg>`,
-  'com.google.android.youtube': `<svg viewBox="0 0 64 64"><rect x="6" y="14" width="52" height="36" rx="11" fill="#ef5350"/><polygon points="27,24 27,40 42,32" fill="#fff"/></svg>`,
-  'com.android.chrome': `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="#3b82f6" stroke="#dbeafe" stroke-width="2.5"/><polygon points="43,21 35,35 21,43 29,29" fill="#f87171"/><polygon points="21,43 29,29 35,35" fill="#fff"/></svg>`,
-  'com.waze': `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#38bdf8"/><path d="M18 37c0-10 7-17 16-17s16 7 16 15c0 8-5 13-15 13H22c-3 0-4-4-4-11Z" fill="#fff"/><circle cx="28" cy="32" r="2.6" fill="#0f172a"/><circle cx="39" cy="32" r="2.6" fill="#0f172a"/><path d="M29 38c2 2 6 2 8 0" stroke="#0f172a" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`,
-  'org.telegram.messenger': `<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#38bdf8"/><path d="M16 32l29-12-5 26-10-8-6 5v-9l16-10-20 8z" fill="#fff"/></svg>`,
-  'com.android.dialer': `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#213a2c"/><path d="M22 18c-3 3-3 11 4 19s15 10 19 7l3-4-7-5-3 3c-4-2-8-6-10-10l3-3-5-7-4 0Z" fill="#86efac"/></svg>`,
-  'com.google.android.apps.messaging': `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#213a2c"/><path d="M14 29c0-9 8-15 18-15s18 6 18 15-8 15-18 15c-2.6 0-5-.4-7.2-1.2L15 48l2.5-8.2C15.3 37 14 33.2 14 29Z" fill="#86efac"/></svg>`,
-  'com.google.android.apps.bard': `<svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#282347"/><path d="M32 10c2 13 9 20 22 22-13 2-20 9-22 22-2-13-9-20-22-22 13-2 20-9 22-22Z" fill="#a78bfa"/></svg>`,
-  'com.google.android.calendar': `<svg viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="11" fill="#e5e7eb"/><path d="M10 21a11 11 0 0 1 11-11h22a11 11 0 0 1 11 11v4H10v-4Z" fill="#f87171"/><text x="32" y="45" text-anchor="middle" fill="#1e293b" font-size="22" font-weight="700" font-family="-apple-system,sans-serif">25</text></svg>`,
-  'com.google.android.keep': `<svg viewBox="0 0 64 64"><rect x="12" y="10" width="40" height="44" rx="9" fill="#fde68a"/><rect x="12" y="10" width="40" height="10" rx="4" fill="#f59e0b"/><path d="M20 29h24M20 37h24M20 45h15" stroke="#78350f" stroke-width="3" stroke-linecap="round"/></svg>`,
-};
-
-const STORAGE_KEY = 'mangustpro_player_state_v2';
+const STORAGE_KEY = 'mangustpro_player_state_v3';
 const defaultState = {
   widgets: [
     { id: 'clock', size: 'compact' },
     { id: 'phone', size: 'compact' },
     { id: 'tesla', size: 'tall' },
   ],
-  home: [
-    'com.google.android.apps.maps',
-    'com.google.android.apps.youtube.music',
-    'com.spotify.music',
-    'com.google.android.youtube',
-    'com.android.chrome',
-    'com.waze',
-    'com.google.android.calendar',
-    'pair_maps_music',
-    'com.google.android.keep',
-    'com.android.dialer',
-    'com.google.android.apps.messaging',
-    'org.telegram.messenger',
-  ],
-  favorites: ['com.waze', 'com.google.android.apps.youtube.music'],
-  pairs: [
-    { id: 'pair_maps_music', first: 'com.google.android.apps.maps', second: 'com.google.android.apps.youtube.music', ratio: 0.6 },
-  ],
-  localUrl: 'ws://192.168.43.1:8080/stream',
+  home: [],        // Populated exclusively from REAL apps installed on the connected Android phone!
+  favorites: [],
+  pairs: [],
+  localUrl: '',
   cloudUrl: 'http://127.0.0.1:8787',
   wallTheme: 'aurora',
   wallpaper: '',
   teslaPin: '0000',
 };
+
+// Priority ordering when auto-filling the home screen from the phone's real installed apps
+const PRIORITY_PACKAGES = [
+  'com.waze',
+  'com.google.android.apps.maps',
+  'com.google.android.apps.youtube.music',
+  'com.spotify.music',
+  'com.google.android.youtube',
+  'com.android.chrome',
+  'org.telegram.messenger',
+  'com.whatsapp',
+  'com.viber.voip',
+  'com.google.android.apps.messaging',
+  'com.google.android.dialer',
+  'com.google.android.calendar',
+  'com.google.android.apps.photos',
+  'com.google.android.apps.bard',
+  'com.android.vending',
+  'com.android.settings',
+];
 
 function loadSaved() {
   try {
@@ -83,22 +74,10 @@ const runtime = {
   fps: 0,
   videoWidth: 1280,
   videoHeight: 720,
-  phoneBattery: 86,
+  phoneBattery: null,
   phoneCharging: false,
-  apps: [
-    { id: 'com.google.android.apps.maps', name: 'Карти' },
-    { id: 'com.google.android.apps.youtube.music', name: 'Музика' },
-    { id: 'com.spotify.music', name: 'Spotify' },
-    { id: 'com.google.android.youtube', name: 'YouTube' },
-    { id: 'com.android.chrome', name: 'Браузер' },
-    { id: 'com.waze', name: 'Waze' },
-    { id: 'com.google.android.calendar', name: 'Календар' },
-    { id: 'com.google.android.keep', name: 'Нотатки' },
-    { id: 'com.android.dialer', name: 'Телефон' },
-    { id: 'com.google.android.apps.messaging', name: 'Повідомлення' },
-    { id: 'org.telegram.messenger', name: 'Telegram' },
-    { id: 'com.google.android.apps.bard', name: 'Gemini Live' },
-  ],
+  shellReady: false,
+  apps: [],        // Strictly REAL apps received from the connected Android phone
   tasks: [],
   notifications: [],
   media: { title: '', artist: '', art: '', playing: false },
@@ -107,13 +86,13 @@ const runtime = {
   vehicle: {
     gear: 'P',
     locked: true,
-    batteryLevel: 78,
-    rangeKm: 362,
-    capacityKwh: 74.2,
-    voltage: 381.4,
-    tempC: 24.5,
-    powerKw: 0.0,
-    history: [82, 81, 80, 79, 78],
+    batteryLevel: null,
+    rangeKm: null,
+    capacityKwh: null,
+    voltage: null,
+    tempC: null,
+    powerKw: null,
+    history: [],
   },
   activeSplit: null,
 };
@@ -144,26 +123,30 @@ function initVideoWorker() {
 const transport = new MangustTransport({
   onStatus(state, text) {
     $('localStatus').textContent = text;
-    $('statusWifiLabel').textContent = state === 'online' ? 'Wi-Fi' : 'Офлайн';
+    $('statusWifiLabel').textContent = state === 'online' ? 'Wi-Fi' : 'Не підключено';
   },
   onOpen() {
     runtime.connected = true;
+    closeAppDrawer();
     sendResize();
-    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.0' });
-    showToast('Підключено до MangustPro Android');
+    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.1' });
+    showToast('Підключено до вашого Android!');
     renderAll();
   },
   onClose() {
     runtime.connected = false;
+    runtime.shellReady = false;
     setStreamView(false);
     renderAll();
   },
   onPacket(pkt) {
     if (pkt.type === 'video-config') {
+      runtime.shellReady = true;
       runtime.videoWidth = pkt.width;
       runtime.videoHeight = pkt.height;
       videoWorker?.postMessage({ type: 'config', codec: pkt.codec, width: pkt.width, height: pkt.height, data: pkt.data });
     } else if (pkt.type === 'video-key' || pkt.type === 'video-delta') {
+      runtime.shellReady = true;
       videoWorker?.postMessage({ type: 'frame', isKey: pkt.type === 'video-key', timestampUs: pkt.timestampUs, data: pkt.data });
     } else if (pkt.type === 'audio-pcm') {
       audio.pushPcm16(pkt.data);
@@ -184,15 +167,41 @@ function sendResize() {
   transport.sendBinary(resizePacket(w, h));
 }
 
+function populateRealHomeFromPhoneApps(items) {
+  const installedIds = new Set(items.map((a) => a.id));
+  saved.pairs = saved.pairs.filter((p) => installedIds.has(p.first) && installedIds.has(p.second));
+  const validPairIds = new Set(saved.pairs.map((p) => p.id));
+  saved.home = saved.home.filter((id) => installedIds.has(id) || validPairIds.has(id));
+  saved.favorites = saved.favorites.filter((id) => installedIds.has(id) || validPairIds.has(id));
+
+  if (saved.home.length === 0) {
+    const picked = [];
+    for (const pkg of PRIORITY_PACKAGES) {
+      if (installedIds.has(pkg) && picked.length < 12) picked.push(pkg);
+    }
+    for (const app of items) {
+      if (!picked.includes(app.id) && picked.length < 12) picked.push(app.id);
+    }
+    saved.home = picked;
+    if (saved.favorites.length === 0) saved.favorites = picked.slice(0, 4);
+    persist();
+  }
+}
+
 function handleServerJson(msg) {
   if (!msg || !msg.type) return;
   switch (msg.type) {
     case 'apps':
-      if (Array.isArray(msg.items) && msg.items.length > 0) {
-        runtime.apps = msg.items;
+      if (Array.isArray(msg.items)) {
+        runtime.apps = [...msg.items].sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk'));
+        populateRealHomeFromPhoneApps(runtime.apps);
         renderHome();
-        renderApps();
+        renderApps($('appSearch')?.value || '');
       }
+      break;
+    case 'shell_ready':
+      runtime.shellReady = Boolean(msg.ok !== false && msg.displayId > 0);
+      renderHome();
       break;
     case 'tasks':
       runtime.tasks = msg.items || [];
@@ -262,7 +271,7 @@ function showToast(text) {
   el.textContent = text;
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
 function setStreamView(active) {
@@ -365,37 +374,32 @@ function setupSplitDivider() {
   });
 }
 
-// --- Icons & Launcher ---
+// --- Icons & Launcher (STRICTLY REAL PHONE APPS ONLY!) ---
 function findApp(id) { return runtime.apps.find((a) => a.id === id); }
 function findPair(id) { return saved.pairs.find((p) => p.id === id); }
 
 function glyphHtml(app) {
   if (app?.icon) return `<div class="app-glyph"><img src="data:image/webp;base64,${app.icon}" alt="" /></div>`;
-  if (app && VECTOR_ICONS[app.id]) return `<div class="app-glyph">${VECTOR_ICONS[app.id]}</div>`;
   const letter = (app?.name || '?').slice(0, 2).toUpperCase();
-  return `<div class="app-glyph"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#334155"/><text x="32" y="40" text-anchor="middle" fill="#fff" font-size="22" font-weight="700" font-family="-apple-system,sans-serif">${letter}</text></svg></div>`;
+  return `<div class="app-glyph"><svg viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#2c364d"/><text x="32" y="40" text-anchor="middle" fill="#fff" font-size="22" font-weight="700" font-family="-apple-system,sans-serif">${letter}</text></svg></div>`;
 }
 
 function launchShortcut(id) {
   closeAppDrawer();
+  if (!runtime.connected) {
+    openAppDrawer('connect');
+    return;
+  }
   const pair = findPair(id);
   if (pair) {
     runtime.activeSplit = { ratio: pair.ratio || 0.55 };
-    if (runtime.connected) {
-      sendControl({ cmd: 'launch_pair', first: pair.first, second: pair.second, ratio: pair.ratio || 0.55 });
-      setStreamView(true);
-    } else {
-      showToast(`Пара: ${findApp(pair.first)?.name} + ${findApp(pair.second)?.name} — підключіть Android`);
-    }
+    sendControl({ cmd: 'launch_pair', first: pair.first, second: pair.second, ratio: pair.ratio || 0.55 });
+    setStreamView(true);
     return;
   }
   runtime.activeSplit = null;
-  if (runtime.connected) {
-    sendControl({ cmd: 'launch_app', package: id });
-    setStreamView(true);
-  } else {
-    showToast(`${findApp(id)?.name || id} — підключіть Android для запуску`);
-  }
+  sendControl({ cmd: 'launch_app', package: id });
+  setStreamView(true);
 }
 
 function renderWidgets() {
@@ -405,14 +409,64 @@ function renderWidgets() {
       if (id === 'trip') openDrivePanel('trip');
       else if (id === 'tesla') openDrivePanel('vehicle');
       else if (id === 'phone') openAppDrawer('connect');
-      else if (id === 'music') launchShortcut('com.google.android.apps.youtube.music');
+      else if (id === 'music') {
+        const musicApp = runtime.apps.find((a) => /music|spotify|youtube/i.test(a.id));
+        if (musicApp) launchShortcut(musicApp.id);
+        else openAppDrawer('apps');
+      }
     },
   });
 }
 
 function renderHome() {
+  const grid = $('homeGrid');
+
+  // If NOT connected yet, NEVER show fake placeholder apps — show a clean frosted Connect prompt!
+  if (!runtime.connected) {
+    $('pageDots').innerHTML = '';
+    grid.style.display = 'flex';
+    const prefillHost = extractHost(saved.localUrl) || '';
+    grid.innerHTML = `
+      <div class="glass-card" style="max-width:460px;margin:24px auto;background:var(--glass);backdrop-filter:blur(28px)">
+        <h3 style="margin:0;font-size:20px">Підключіть ваш Android-телефон</h3>
+        <p class="muted">Тут відображатимуться <b>реальні встановлені застосунки з вашого телефона</b> та їхні іконки — жодних вигаданих списків.</p>
+        <label class="field">
+          <span>IP-адреса з екрана MangustPro (наприклад, 192.168.1.104)</span>
+          <input type="text" id="quickPhoneIp" value="${prefillHost}" placeholder="192.168.1.104" />
+        </label>
+        <div class="row-actions">
+          <button type="button" id="quickConnectBtn" class="glass-btn accent">Підключитися</button>
+          <button type="button" id="quickTrustBtn" class="glass-btn">1. Довірити TLS (:8443)</button>
+          <button type="button" id="quickHttpBtn" class="glass-btn">Відкрити напряму (:8080)</button>
+        </div>
+        <p class="muted" style="font-size:12px">Порада: на HTTPS-сайті спершу натисніть «1. Довірити TLS (:8443)» і підтвердіть локальний сертифікат телефона, або натисніть «Відкрити напряму (:8080)».</p>
+      </div>`;
+
+    const ipInp = grid.querySelector('#quickPhoneIp');
+    grid.querySelector('#quickConnectBtn').onclick = () => {
+      const host = extractHost(ipInp.value);
+      if (!host) return showToast('Введіть IP телефона');
+      const wsUrl = normalizeLocalWs(host);
+      $('inputLocalUrl').value = wsUrl;
+      saved.localUrl = wsUrl; persist();
+      transport.connectLocal(wsUrl);
+    };
+    grid.querySelector('#quickTrustBtn').onclick = () => {
+      const host = extractHost(ipInp.value);
+      if (!host) return showToast('Введіть IP телефона');
+      window.open(`https://${host}:8443/`, '_blank');
+    };
+    grid.querySelector('#quickHttpBtn').onclick = () => {
+      const host = extractHost(ipInp.value);
+      if (!host) return showToast('Введіть IP телефона');
+      window.location.href = `http://${host}:8080/`;
+    };
+    return;
+  }
+
+  grid.style.display = '';
   const perPage = 12;
-  const totalPages = Math.max(2, Math.ceil(saved.home.length / perPage));
+  const totalPages = Math.max(1, Math.ceil(saved.home.length / perPage));
   if (runtime.currentPage >= totalPages) runtime.currentPage = totalPages - 1;
 
   $('pageDots').innerHTML = Array.from({ length: totalPages }, (_, i) =>
@@ -423,7 +477,11 @@ function renderHome() {
   );
 
   const slice = saved.home.slice(runtime.currentPage * perPage, (runtime.currentPage + 1) * perPage);
-  const grid = $('homeGrid');
+  if (!slice.length) {
+    grid.innerHTML = `<p class="muted" style="grid-column:1/-1;text-align:center;margin-top:40px">Завантаження ваших застосунків з Android…</p>`;
+    return;
+  }
+
   grid.innerHTML = slice.map((id) => {
     const pair = findPair(id);
     if (pair) {
@@ -432,14 +490,15 @@ function renderHome() {
       return `<div class="app-icon-tile" data-launch="${id}">
         ${runtime.editHome ? `<button type="button" class="tile-remove" data-unpin="${id}">×</button>` : ''}
         <div class="pair-glyph">${glyphHtml(a1)}${glyphHtml(a2)}</div>
-        <span class="app-label">${a1?.name || 'App'} + ${a2?.name || 'App'}</span>
+        <span class="app-label">${a1?.name || ''} + ${a2?.name || ''}</span>
       </div>`;
     }
     const app = findApp(id);
+    if (!app) return '';
     return `<div class="app-icon-tile" data-launch="${id}">
       ${runtime.editHome ? `<button type="button" class="tile-remove" data-unpin="${id}">×</button>` : ''}
       ${glyphHtml(app)}
-      <span class="app-label">${app?.name || id}</span>
+      <span class="app-label">${app.name}</span>
     </div>`;
   }).join('');
 
@@ -457,9 +516,13 @@ function renderHome() {
 }
 
 function renderApps(filter = '') {
+  const grid = $('appsGrid');
+  if (!runtime.connected || !runtime.apps.length) {
+    grid.innerHTML = '<p class="muted" style="grid-column:1/-1">Підключіть Android-телефон у вкладці «Підключення», щоб побачити всі ваші встановлені застосунки.</p>';
+    return;
+  }
   const q = filter.trim().toLowerCase();
   const list = runtime.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
-  const grid = $('appsGrid');
   grid.innerHTML = list.map((app) => {
     const pinned = saved.home.includes(app.id);
     return `<div class="app-icon-tile" data-app="${app.id}" style="width:118px">
@@ -565,7 +628,8 @@ function openEdgeMenu() {
   $('driveBackdrop').hidden = false;
   $('edgeFavorites').innerHTML = saved.favorites.slice(0, 4).map((id) => {
     const app = findApp(id);
-    return `<button type="button" class="glass-btn" style="height:36px;font-size:11px;padding:0 6px" data-efav="${id}">${app?.name?.slice(0, 8) || id}</button>`;
+    if (!app) return '';
+    return `<button type="button" class="glass-btn" style="height:36px;font-size:11px;padding:0 6px" data-efav="${id}">${app.name.slice(0, 8)}</button>`;
   }).join('');
   $('edgeFavorites').querySelectorAll('[data-efav]').forEach((b) =>
     b.addEventListener('click', () => { closeDrivePanels(); launchShortcut(b.dataset.efav); })
@@ -639,7 +703,7 @@ function renderVehiclePanel() {
   const v = runtime.vehicle;
   $('vehicleParkWarning').textContent = v.gear === 'P' ? 'Режим Park (P) · Керування дозволено · PIN' : `Режим: ${v.gear} · Команди заблоковані в русі`;
   $('batLevel').textContent = `${v.batteryLevel ?? '—'}%`;
-  $('batRange').textContent = `${v.rangeKm ?? '—'} км`;
+  $('batRange').textContent = `${v.rangeKm != null ? Math.round(v.rangeKm) : '—'} км`;
   $('batCapacity').textContent = `${v.capacityKwh ?? '—'} кВт·год`;
   $('batVoltage').textContent = `${v.voltage ?? '—'} В`;
   $('batTemp').textContent = `${v.tempC ?? '—'} °C`;
@@ -680,6 +744,7 @@ function openPinModal(title, onSuccess) {
 }
 
 function openPairModal() {
+  if (runtime.apps.length < 2) return showToast('Спочатку підключіть Android-телефон');
   const dlg = $('modalDialog');
   const opts = runtime.apps.map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
   dlg.innerHTML = `
@@ -780,6 +845,18 @@ function drawPseudoQr(canvas, text) {
   }
 }
 
+function normalizeLocalWs(raw) {
+  const val = raw.trim();
+  if (!val) return '';
+  if (/^wss?:\/\//i.test(val)) return val;
+  const host = val.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
+  return location.protocol === 'https:' ? `wss://${host}:8443/stream` : `ws://${host}:8080/stream`;
+}
+
+function extractHost(raw) {
+  return raw.trim().replace(/^(https?|wss?):\/\//i, '').split('/')[0].split(':')[0];
+}
+
 function haversineMeters(lat1, lon1, lat2, lon2) {
   const R = 6371000, r = (d) => (d * Math.PI) / 180;
   const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lon2 - lon1) / 2) ** 2;
@@ -795,17 +872,17 @@ function renderAll() {
   renderNotifications();
   renderTripPanel();
   renderVehiclePanel();
+  $('statusBatLabel').textContent = runtime.phoneBattery != null ? `${runtime.phoneBattery}%` : '—';
 }
 
 function bindUi() {
   $('inputLocalUrl').value = saved.localUrl;
   $('inputCloudUrl').value = saved.cloudUrl;
-  $('statusBatLabel').textContent = `${runtime.phoneBattery}%`;
 
   $('btnBrandMenu').onclick = () => openAppDrawer('connect');
   $('btnConnStatus').onclick = () => openAppDrawer('connect');
   $('btnShadeHandle').onclick = () => openDrivePanel('notifications');
-  $('btnOpenDrawer').onclick = () => openAppDrawer('apps');
+  $('btnOpenDrawer').onclick = () => openAppDrawer(runtime.connected ? 'apps' : 'connect');
   $('btnCloseDrawer').onclick = closeAppDrawer;
 
   document.querySelectorAll('.dtab').forEach((btn) => {
@@ -829,15 +906,6 @@ function bindUi() {
   $('appSearch').oninput = (e) => renderApps(e.target.value);
   $('btnCloseAllTasks').onclick = () => sendControl({ cmd: 'close_all_tasks' });
 
-  const normalizeLocalWs = (raw) => {
-    const val = raw.trim();
-    if (!val) return '';
-    if (/^wss?:\/\//i.test(val)) return val;
-    const host = val.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0];
-    return location.protocol === 'https:' ? `wss://${host}:8443/stream` : `ws://${host}:8080/stream`;
-  };
-  const extractHost = (raw) => raw.trim().replace(/^(https?|wss?):\/\//i, '').split('/')[0].split(':')[0] || '192.168.43.1';
-
   $('btnConnectLocal').onclick = () => {
     const raw = $('inputLocalUrl').value.trim();
     if (!raw) return;
@@ -847,12 +915,12 @@ function bindUi() {
     transport.connectLocal(url);
   };
   $('btnTrustCert').onclick = () => {
-    const host = extractHost($('inputLocalUrl').value);
+    const host = extractHost($('inputLocalUrl').value) || '192.168.43.1';
     window.open(`https://${host}:8443/`, '_blank');
-    showToast(`Підтвердіть локальний сертифікат на https://${host}:8443 та поверніться сюди`);
+    showToast(`Підтвердіть сертифікат на https://${host}:8443 та поверніться сюди`);
   };
   $('btnOpenDirectHttp').onclick = () => {
-    const host = extractHost($('inputLocalUrl').value);
+    const host = extractHost($('inputLocalUrl').value) || '192.168.43.1';
     window.location.href = `http://${host}:8080/`;
   };
   $('btnAutoDiscover').onclick = () => transport.autoDiscover();
@@ -957,7 +1025,15 @@ mountLaptopTester({
   onSimulatedTick: (kmh) => addTripStep(kmh / 3600, 1, kmh),
 });
 
-if (location.port === '8080' || location.port === '8443') {
+// Auto-connect if served directly from the Android phone (port 8080/8443) or ?phone=IP query param!
+const phoneParam = new URLSearchParams(location.search).get('phone');
+if (phoneParam) {
+  const wsUrl = normalizeLocalWs(phoneParam);
+  saved.localUrl = wsUrl; persist();
+  transport.connectLocal(wsUrl);
+} else if (location.port === '8080' || location.port === '8443') {
   const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   transport.connectLocal(`${wsProto}//${location.host}/stream`);
+} else if (saved.localUrl) {
+  transport.connectLocal(saved.localUrl);
 }
