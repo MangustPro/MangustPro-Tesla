@@ -68,4 +68,12 @@ object Protocol {
         System.arraycopy(bytes, 0, out, 1, bytes.size)
         return out
     }
+
+    fun encodeControlJson(json: JSONObject): ByteArray {
+        val bytes = json.toString().toByteArray(StandardCharsets.UTF_8)
+        val out = ByteArray(1 + bytes.size)
+        out[0] = CONTROL_JSON
+        System.arraycopy(bytes, 0, out, 1, bytes.size)
+        return out
+    }
 }
