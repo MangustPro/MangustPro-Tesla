@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.json.JSONObject
+import pro.mangust.tesla.adb.LocalAdbClient
 import pro.mangust.tesla.adb.PairingService
 import pro.mangust.tesla.dashboard.DashboardActivity
 import pro.mangust.tesla.data.AppUpdater
@@ -28,6 +29,7 @@ import pro.mangust.tesla.tesla.TeslaController
 import pro.mangust.tesla.voice.WakeWordEngine
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import kotlin.concurrent.thread
 
 /**
  * MangustPro Phone App — Main Activity & Full Native Bridge.
@@ -37,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private lateinit var settings: SettingsStore
     private lateinit var tesla: TeslaController
+    private lateinit var adbClient: LocalAdbClient
+    @Volatile private var adbPairStatus: String = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -68,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         settings = SettingsStore(this)
         tesla = TeslaController(this, settings)
+        adbClient = LocalAdbClient(this)
 
         webView = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -79,6 +84,16 @@ class MainActivity : AppCompatActivity() {
         setContentView(webView)
         requestRuntimePermissions()
         AppUpdater.checkLatest(this) { _, _ -> notifyUiRefresh() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        adbClient.startDiscovery { notifyUiRefresh() }
+    }
+
+    override fun onStop() {
+        adbClient.stopDiscovery()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -132,6 +147,9 @@ class MainActivity : AppCompatActivity() {
                 put("running", StreamingService.isRunning)
                 put("independentDisplay", StreamingService.independentDisplayActive)
                 put("statusMessage", StreamingService.statusMessage)
+                put("pairingPort", adbClient.pairingPort)
+                put("connectPort", adbClient.connectPort)
+                put("adbPairStatus", adbPairStatus.ifBlank { adbClient.lastPairError })
                 put("port", settings.serverPort)
                 put("localIp", ip)
                 put("playerUrl", "http://$ip:${settings.serverPort}")
@@ -185,6 +203,35 @@ class MainActivity : AppCompatActivity() {
         fun startAdbPairing() = runOnUiThread {
             ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, PairingService::class.java))
             openDevOptions()
+        }
+
+        @JavascriptInterface
+        fun pairAdbManual(portStr: String, code: String) {
+            val cleanCode = code.trim()
+            val port = portStr.trim().toIntOrNull() ?: 0
+            if (cleanCode.length != 6) {
+                adbPairStatus = "Введіть рівно 6 цифр коду спарення"
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, adbPairStatus, Toast.LENGTH_SHORT).show()
+                    notifyUiRefresh()
+                }
+                return
+            }
+            adbPairStatus = "Виконується криптографічне SPAKE2 спарення…"
+            notifyUiRefresh()
+            thread(isDaemon = true) {
+                val (ok, msg) = adbClient.pairManual(adbClient.pairingHost, port, cleanCode)
+                adbPairStatus = msg
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    if (ok && StreamingService.isRunning) {
+                        val svc = Intent(this@MainActivity, StreamingService::class.java)
+                            .setAction(StreamingService.ACTION_START)
+                        ContextCompat.startForegroundService(this@MainActivity, svc)
+                    }
+                    notifyUiRefresh()
+                }
+            }
         }
 
         @JavascriptInterface
