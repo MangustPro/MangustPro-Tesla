@@ -76,9 +76,12 @@ func TestRtcLoopbackOfferAnswerAndChunkedDataChannel(t *testing.T) {
 	case <-time.After(2 * time.Second):
 	}
 
-	answerSdp, err := rtcHandleOffer("peer-test-1", pcOffer.LocalDescription().SDP, "127.0.0.1")
+	answerSdp, cands, err := rtcHandleOffer("peer-test-1", pcOffer.LocalDescription().SDP, "127.0.0.1", "")
 	if err != nil {
 		t.Fatalf("rtcHandleOffer failed: %v", err)
+	}
+	if cands < 1 {
+		t.Fatalf("expected >=1 ICE candidate, got %d", cands)
 	}
 
 	if err := pcOffer.SetRemoteDescription(webrtc.SessionDescription{

@@ -108,11 +108,13 @@ func buildSyntheticInterfaces(localIpsCsv string) []*transport.Interface {
 			continue
 		}
 		if ip := net.ParseIP(raw); ip != nil {
-			addIp(ip, false)
+			addIp(ip, ip.IsLoopback())
 		}
 	}
-	// Always include loopback so local laptop/emulator tests and same-device paths work cleanly.
-	addIp(net.ParseIP("127.0.0.1"), true)
+	// Fallback to loopback only when no LAN/Hotspot IPv4 addresses were supplied.
+	if len(out) == 0 {
+		addIp(net.ParseIP("127.0.0.1"), true)
+	}
 	return out
 }
 
@@ -397,9 +399,23 @@ func createRtcAPI(localIpsCsv string) (*webrtc.API, error) {
 	return webrtc.NewAPI(webrtc.WithSettingEngine(se)), nil
 }
 
-func rtcHandleOffer(peerId, offerSdp, localIpsCsv string) (string, error) {
+func parseStunServers(stunCsv string) []webrtc.ICEServer {
+	var urls []string
+	for _, part := range strings.Split(stunCsv, ",") {
+		u := strings.TrimSpace(part)
+		if u != "" {
+			urls = append(urls, u)
+		}
+	}
+	if len(urls) == 0 {
+		return nil
+	}
+	return []webrtc.ICEServer{{URLs: urls}}
+}
+
+func rtcHandleOffer(peerId, offerSdp, localIpsCsv, stunCsv string) (string, int, error) {
 	if peerId == "" || offerSdp == "" {
-		return "", errors.New("missing peerId or offerSdp")
+		return "", 0, errors.New("missing peerId or offerSdp")
 	}
 
 	rtcPeersMu.Lock()
@@ -433,16 +449,14 @@ func rtcHandleOffer(peerId, offerSdp, localIpsCsv string) (string, error) {
 
 	api, err := createRtcAPI(localIpsCsv)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	pc, err := api.NewPeerConnection(webrtc.Configuration{
-		ICEServers: []webrtc.ICEServer{
-			{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}},
-		},
+		ICEServers: parseStunServers(stunCsv),
 	})
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	peer := &rtcPeer{
@@ -497,32 +511,33 @@ func rtcHandleOffer(peerId, offerSdp, localIpsCsv string) (string, error) {
 	}
 	if err := pc.SetRemoteDescription(offer); err != nil {
 		peer.close(false)
-		return "", err
+		return "", 0, err
 	}
 
 	answer, err := pc.CreateAnswer(nil)
 	if err != nil {
 		peer.close(false)
-		return "", err
+		return "", 0, err
 	}
 
 	gatherDone := webrtc.GatheringCompletePromise(pc)
 	if err := pc.SetLocalDescription(answer); err != nil {
 		peer.close(false)
-		return "", err
+		return "", 0, err
 	}
 
 	select {
 	case <-gatherDone:
-	case <-time.After(2200 * time.Millisecond):
+	case <-time.After(1500 * time.Millisecond):
 	}
 
 	localDesc := pc.LocalDescription()
 	if localDesc == nil || localDesc.SDP == "" {
 		peer.close(false)
-		return "", errors.New("empty local SDP after ICE gathering")
+		return "", 0, errors.New("empty local SDP after ICE gathering")
 	}
-	return localDesc.SDP, nil
+	candCount := strings.Count(localDesc.SDP, "a=candidate:")
+	return localDesc.SDP, candCount, nil
 }
 
 func rtcSendBinary(peerId string, payload []byte) bool {
@@ -575,22 +590,24 @@ func rtcCloseAll() {
 }
 
 //export GoRtcHandleOffer
-func GoRtcHandleOffer(cPeerId *C.char, cOfferSdp *C.char, cLocalIps *C.char) *C.char {
+func GoRtcHandleOffer(cPeerId *C.char, cOfferSdp *C.char, cLocalIps *C.char, cStunUrls *C.char) *C.char {
 	type offerResp struct {
-		OK    bool   `json:"ok"`
-		SDP   string `json:"sdp,omitempty"`
-		Error string `json:"error,omitempty"`
+		OK         bool   `json:"ok"`
+		SDP        string `json:"sdp,omitempty"`
+		Candidates int    `json:"candidates"`
+		Error      string `json:"error,omitempty"`
 	}
 	peerId := C.GoString(cPeerId)
 	offerSdp := C.GoString(cOfferSdp)
 	localIps := C.GoString(cLocalIps)
+	stunUrls := C.GoString(cStunUrls)
 
-	sdp, err := rtcHandleOffer(peerId, offerSdp, localIps)
+	sdp, cands, err := rtcHandleOffer(peerId, offerSdp, localIps, stunUrls)
 	var b []byte
 	if err != nil {
 		b, _ = json.Marshal(offerResp{OK: false, Error: err.Error()})
 	} else {
-		b, _ = json.Marshal(offerResp{OK: true, SDP: sdp})
+		b, _ = json.Marshal(offerResp{OK: true, SDP: sdp, Candidates: cands})
 	}
 	return C.CString(string(b))
 }

@@ -3,17 +3,24 @@ package pro.mangust.tesla.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Base64
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.json.JSONObject
 import pro.mangust.tesla.adb.LocalAdbClient
 import pro.mangust.tesla.adb.PairingService
@@ -73,18 +80,47 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.parseColor("#080A0F")
+        window.navigationBarColor = Color.parseColor("#0C1018")
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+
         settings = SettingsStore(this)
         tesla = TeslaController(this, settings)
         adbClient = LocalAdbClient(this)
 
         webView = WebView(this).apply {
+            setBackgroundColor(Color.parseColor("#080A0F"))
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
             addJavascriptInterface(bridge, "MangustNative")
             loadUrl("file:///android_asset/phone/index.html")
         }
-        setContentView(webView)
+
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#080A0F"))
+            addView(
+                webView,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val sys = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.setPadding(sys.left, sys.top, sys.right, sys.bottom)
+            insets
+        }
+        setContentView(root)
+        ViewCompat.requestApplyInsets(root)
+
         requestRuntimePermissions()
         AppUpdater.checkLatest(this) { _, _ -> notifyUiRefresh() }
         handleDeepLink(intent)
@@ -171,6 +207,7 @@ class MainActivity : AppCompatActivity() {
                 put("connectPort", adbClient.connectPort)
                 put("adbPairStatus", adbPairStatus.ifBlank { adbClient.lastPairError })
                 put("browserPairStatus", browserPairStatus)
+                put("p2pStatus", StreamingService.instance?.getP2pStatus() ?: "")
                 put("pairedCount", settings.getPairedBrowsers().size)
                 put("port", settings.serverPort)
                 put("localIp", ip)

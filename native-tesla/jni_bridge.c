@@ -11,7 +11,7 @@ extern char* GoExecuteCommand(char* action);
 extern char* GoReadTelemetry();
 extern void GoCloseSession();
 
-extern char* GoRtcHandleOffer(char* peerId, char* offerSdp, char* localIps);
+extern char* GoRtcHandleOffer(char* peerId, char* offerSdp, char* localIps, char* stunUrls);
 extern int GoRtcSendBinary(char* peerId, void* data, int len);
 extern void GoRtcClosePeer(char* peerId);
 extern void GoRtcCloseAll();
@@ -225,16 +225,18 @@ Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeInit(JNIEnv *env, jclass cla
 
 JNIEXPORT jstring JNICALL
 Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeHandleOffer(
-    JNIEnv *env, jclass clazz, jstring jPeerId, jstring jOfferSdp, jstring jLocalIps
+    JNIEnv *env, jclass clazz, jstring jPeerId, jstring jOfferSdp, jstring jLocalIps, jstring jStunUrls
 ) {
     (void)clazz;
     const char *peerId = (*env)->GetStringUTFChars(env, jPeerId, NULL);
     const char *offerSdp = (*env)->GetStringUTFChars(env, jOfferSdp, NULL);
     const char *localIps = (*env)->GetStringUTFChars(env, jLocalIps, NULL);
-    char *res = GoRtcHandleOffer((char *)peerId, (char *)offerSdp, (char *)localIps);
+    const char *stunUrls = (*env)->GetStringUTFChars(env, jStunUrls, NULL);
+    char *res = GoRtcHandleOffer((char *)peerId, (char *)offerSdp, (char *)localIps, (char *)stunUrls);
     (*env)->ReleaseStringUTFChars(env, jPeerId, peerId);
     (*env)->ReleaseStringUTFChars(env, jOfferSdp, offerSdp);
     (*env)->ReleaseStringUTFChars(env, jLocalIps, localIps);
+    (*env)->ReleaseStringUTFChars(env, jStunUrls, stunUrls);
     return cstr_to_jstring(env, res);
 }
 

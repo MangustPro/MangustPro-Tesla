@@ -13,6 +13,7 @@ import pro.mangust.tesla.data.DiagnosticsLog
 import pro.mangust.tesla.data.SettingsStore
 import java.io.ByteArrayOutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.URI
 import java.nio.ByteBuffer
@@ -207,6 +208,9 @@ class DirectSignalingClient(
     }
 
     @Volatile private var started = false
+    @Volatile var liveStatus: String = "Очікування запуску"; private set
+    @Volatile private var cachedStunCsv: String = ""
+    @Volatile private var stunResolved = false
     private val connections = ConcurrentHashMap<String, MqttWsConnection>()
     private val peers = ConcurrentHashMap<String, RtcPeerSession>()
     private val topicToSecret = ConcurrentHashMap<String, String>()
@@ -221,6 +225,7 @@ class DirectSignalingClient(
         override fun onRtcOpen(peerId: String) {
             val session = RtcPeerSession(peerId)
             peers[peerId] = session
+            liveStatus = "Підключено P2P (${peers.size})"
             DiagnosticsLog.log("DirectRtc", "P2P DataChannel opened for peer=$peerId")
             offerExec.execute { onClientConnected(session) }
         }
@@ -233,6 +238,7 @@ class DirectSignalingClient(
         override fun onRtcClose(peerId: String) {
             val removed = peers.remove(peerId)
             if (removed != null) {
+                liveStatus = if (peers.isEmpty()) "P2P вимкнено · Очікування браузера" else "Підключено P2P (${peers.size})"
                 DiagnosticsLog.log("DirectRtc", "P2P DataChannel closed for peer=$peerId")
                 onClientDisconnected(removed)
             }
@@ -249,9 +255,11 @@ class DirectSignalingClient(
     fun start() {
         if (started) return
         started = true
+        liveStatus = "Підключення сигналінгу P2P…"
         if (NativeRtcBridge.loaded) {
             NativeRtcBridge.nativeInit(rtcCallback)
         }
+        offerExec.execute { resolveStunCsvOnce() }
         rebuildTopicMap()
         BROKERS.forEach { connectBroker(it, delayMs = 0) }
         keepAliveTask = scheduler.scheduleAtFixedRate({
@@ -260,6 +268,21 @@ class DirectSignalingClient(
                 if (conn.mqttReady) conn.sendPing()
             }
         }, 20, 20, TimeUnit.SECONDS)
+    }
+
+    private fun resolveStunCsvOnce(): String {
+        if (stunResolved) return cachedStunCsv
+        val resolved = mutableListOf<String>()
+        for ((host, port) in listOf("stun.cloudflare.com" to 3478, "stun.l.google.com" to 19302)) {
+            try {
+                val addrs = InetAddress.getAllByName(host)
+                val ip4 = addrs.firstOrNull { it is Inet4Address }?.hostAddress
+                if (!ip4.isNullOrBlank()) resolved.add("stun:$ip4:$port")
+            } catch (_: Exception) {}
+        }
+        cachedStunCsv = resolved.joinToString(",")
+        stunResolved = true
+        return cachedStunCsv
     }
 
     fun refreshSubscriptions() {
@@ -317,6 +340,7 @@ class DirectSignalingClient(
                     rebuildTopicMap()
                     val topics = topicToSecret.keys.toList()
                     if (topics.isNotEmpty()) c.subscribe(topics)
+                    if (peers.isEmpty()) liveStatus = "Сигналінг готовий · Очікування браузера"
                 },
                 onMessage = { topic, payload -> handleIncomingOffer(topic, payload) },
                 onDisconnected = {
@@ -347,20 +371,26 @@ class DirectSignalingClient(
         }
 
         if (!NativeRtcBridge.loaded) {
+            liveStatus = "Помилка: NativeRtcBridge не завантажено"
             DiagnosticsLog.log("DirectRtc", "NativeRtcBridge not loaded; cannot answer offer")
             return
         }
 
+        liveStatus = "Запит браузера · створення P2P…"
         offerExec.execute {
             val localIps = collectLocalIpv4Csv()
-            val respStr = NativeRtcBridge.nativeHandleOffer(sessionId, offerSdp, localIps)
+            val stunCsv = resolveStunCsvOnce()
+            val respStr = NativeRtcBridge.nativeHandleOffer(sessionId, offerSdp, localIps, stunCsv)
             try {
                 val resp = JSONObject(respStr)
                 if (!resp.optBoolean("ok", false)) {
-                    DiagnosticsLog.log("DirectRtc", "GoRtcHandleOffer error: ${resp.optString("error")}")
+                    val err = resp.optString("error")
+                    liveStatus = "Помилка P2P: $err"
+                    DiagnosticsLog.log("DirectRtc", "GoRtcHandleOffer error: $err")
                     return@execute
                 }
                 val answerSdp = resp.optString("sdp")
+                val candCount = resp.optInt("candidates", 0)
                 val answerTopic = deriveTopic(secret, "answer")
                 val encrypted = encryptJson(secret, JSONObject().apply {
                     put("type", "answer")
@@ -368,8 +398,10 @@ class DirectSignalingClient(
                     put("sdp", answerSdp)
                 })
                 publishToConnected(answerTopic, encrypted)
-                DiagnosticsLog.log("DirectRtc", "Sent E2E answer for session=$sessionId (localIps=$localIps)")
+                liveStatus = "Відповідь P2P надіслано ($candCount канд. · $localIps)"
+                DiagnosticsLog.log("DirectRtc", "Sent E2E answer for session=$sessionId cands=$candCount localIps=$localIps stun=$stunCsv")
             } catch (e: Exception) {
+                liveStatus = "Помилка відповіді P2P: ${e.message}"
                 DiagnosticsLog.log("DirectRtc", "Answer dispatch failed: ${e.message}")
             }
         }

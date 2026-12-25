@@ -130,6 +130,8 @@ class StreamingService : Service() {
 
     fun getActiveSignaling(): DirectSignalingClient = directSignaling
 
+    fun getP2pStatus(): String = if (::directSignaling.isInitialized) directSignaling.liveStatus else ""
+
     fun refreshPairedBrowsers() {
         if (::directSignaling.isInitialized) directSignaling.refreshSubscriptions()
     }
@@ -143,7 +145,7 @@ class StreamingService : Service() {
     }
 
     private fun startShellIfAdbReady() {
-        if (adbClient.connectPort > 0 && !shellClient.active && isRunning) {
+        if (!shellClient.active && isRunning && (adbClient.connectPort > 0 || adbClient.ensureConnected())) {
             statusMessage = "Підключення до Wireless ADB (порт ${adbClient.connectPort})…"
             shellClient.start(1280, 720) { ok ->
                 independentDisplayActive = ok
@@ -190,6 +192,10 @@ class StreamingService : Service() {
         // Connect to local Wireless Debugging (ADB TLS) and launch TRUE Independent VirtualDisplay
         adbClient.startDiscovery {
             startShellIfAdbReady()
+        }
+        kotlin.concurrent.thread(isDaemon = true) {
+            Thread.sleep(1500)
+            if (isRunning && !shellClient.active) startShellIfAdbReady()
         }
 
         if (settings.wakeWordEnabled) wakeWord.start()
@@ -284,13 +290,27 @@ class StreamingService : Service() {
             } else {
                 client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
                     put("type", "shell_required")
-                    put("message", "Спершу виконайте 1-разове спарення «Бездротове налагодження» у додатку MangustPro на телефоні, щоб запускати додатки на окремому віртуальному дисплеї.")
+                    put("message", "У MangustPro на телефоні натисніть «Спарити» (ADB), увімкніть «Бездротове налагодження» → «Підключити за кодом» і введіть 6 цифр із екрана телефона у сповіщенні MangustPro.")
                 }))
             }
             return
         }
 
         when (cmd) {
+            "expect_adb_qr" -> {
+                val svc = json.optString("service")
+                val pwd = json.optString("password")
+                if (svc.isNotBlank() && pwd.isNotBlank()) {
+                    adbClient.expectQrPairing(svc, pwd) { ok, msg ->
+                        sendJsonToClients(JSONObject().apply {
+                            put("type", "adb_pair_result")
+                            put("ok", ok)
+                            put("message", msg)
+                        })
+                        if (ok) retryShellDisplay()
+                    }
+                }
+            }
             "launch_voice" -> launchVoiceAssistant()
             "vehicle_command" -> {
                 teslaController.executeCommand(json.optString("action")) { ok, message ->

@@ -442,6 +442,14 @@ export class DirectRtcLink {
         if (!msg || msg.type !== 'answer' || msg.sessionId !== this.#sessionId || !msg.sdp) return;
         if (this.#answerApplied || !this.#pc) return;
         this.#answerApplied = true;
+        clearTimeout(this.#retryTimer);
+        this.#callbacks.onStatus?.('connecting', 'Відповідь отримано · P2P з’єднання…');
+        // Watchdog if ICE/DTLS stalls after answer instead of killing active handshake after 4.8s
+        this.#retryTimer = setTimeout(() => {
+          if (!this.#closed && !this.connected) {
+            this.#scheduleRetry(1500);
+          }
+        }, 12_000);
         try {
           await this.#pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
         } catch {
@@ -498,11 +506,23 @@ export class DirectRtcLink {
       this.#scheduleRetry(2500);
     };
 
+    pc.oniceconnectionstatechange = () => {
+      if (this.#pc !== pc || this.#closed) return;
+      if (pc.iceConnectionState === 'checking') {
+        this.#callbacks.onStatus?.('connecting', 'Перевірка локального P2P маршруту…');
+      } else if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        this.#callbacks.onStatus?.('connecting', 'P2P маршрут знайдено · відкриття каналу…');
+      } else if (pc.iceConnectionState === 'failed') {
+        this.#callbacks.onStatus?.('offline', 'P2P маршрут не вдався · повтор…');
+        this.#scheduleRetry(2500);
+      }
+    };
+
     pc.onconnectionstatechange = () => {
       if (this.#pc !== pc || this.#closed) return;
       if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
         this.#callbacks.onClose?.();
-        this.#scheduleRetry(2800);
+        this.#scheduleRetry(2500);
       }
     };
 
@@ -511,7 +531,7 @@ export class DirectRtcLink {
       await pc.setLocalDescription(offer);
       if (pc.iceGatheringState !== 'complete') {
         await new Promise((resolve) => {
-          const t = setTimeout(resolve, 2200);
+          const t = setTimeout(resolve, 1500);
           pc.onicegatheringstatechange = () => {
             if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); }
           };
@@ -524,15 +544,23 @@ export class DirectRtcLink {
         sessionId: mySession,
         sdp: pc.localDescription.sdp,
       });
-      this.#rtcPool?.publish(this.#offerTopic, encrypted);
+      const published = this.#rtcPool?.publish(this.#offerTopic, encrypted);
+      if (!published) {
+        this.#retryTimer = setTimeout(() => {
+          if (!this.#closed && !this.connected && !this.#answerApplied && this.#pc === pc) {
+            this.#attemptOffer();
+          }
+        }, 1000);
+        return;
+      }
       this.#callbacks.onStatus?.('connecting', 'Очікування MangustPro на Android…');
 
-      // Retry cleanly while waiting for the phone user to tap "Почати трансляцію"
+      // Retry cleanly only if the phone has NOT answered yet
       this.#retryTimer = setTimeout(() => {
-        if (!this.#closed && !this.connected && this.#pc === pc) {
+        if (!this.#closed && !this.connected && !this.#answerApplied && this.#pc === pc) {
           this.#attemptOffer();
         }
-      }, 4800);
+      }, 6000);
     } catch {
       this.#scheduleRetry(3000);
     }

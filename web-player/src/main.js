@@ -140,7 +140,7 @@ const transport = new MangustTransport({
     pairSession.link?.stopPairing();
     closeAppDrawer();
     sendResize();
-    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.3' });
+    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.4' });
     showToast('Підключено до вашого Android!');
     renderAll();
   },
@@ -221,8 +221,24 @@ function handleServerJson(msg) {
       break;
     case 'shell_ready':
       runtime.shellReady = Boolean(msg.ok !== false && msg.displayId > 0);
+      if (runtime.shellReady) {
+        const dlg = $('modalDialog');
+        if (dlg?.open && dlg.querySelector('#adbQrCanvas')) {
+          dlg.close();
+          showToast('Віртуальний дисплей готовий! Натисніть будь-який застосунок.');
+        }
+      }
       renderHome();
       break;
+    case 'adb_pair_result': {
+      const st = document.getElementById('adbQrStatus');
+      if (st) {
+        st.textContent = msg.message || (msg.ok ? 'Спарено! Запуск дисплея…' : 'Помилка спарення');
+        st.style.color = msg.ok ? '#86efac' : '#fca5a5';
+      }
+      if (msg.message) showToast(msg.message);
+      break;
+    }
     case 'tasks':
       runtime.tasks = msg.items || [];
       renderTasks();
@@ -430,17 +446,48 @@ function launchShortcut(id) {
   if (runtime.shellReady) setStreamView(true);
 }
 
+function randomAlphaNum(len = 12) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const rnd = crypto.getRandomValues(new Uint8Array(len));
+  return Array.from(rnd, (x) => chars[x % chars.length]).join('');
+}
+
+function startAdbQrSetup(dlg) {
+  const service = `mangustpro-adb-${randomAlphaNum(6).toLowerCase()}`;
+  const password = randomAlphaNum(12);
+  const qrText = `WIFI:T:ADB;S:${service};P:${password};;`;
+  sendControl({ cmd: 'expect_adb_qr', service, password });
+  renderQrToCanvas(dlg.querySelector('#adbQrCanvas'), qrText, 172);
+  const st = dlg.querySelector('#adbQrStatus');
+  if (st) {
+    st.style.color = '#93c5fd';
+    st.textContent = 'Очікую сканування з «Підключити пристрій за QR-кодом»…';
+  }
+}
+
 function showShellRequiredModal(message) {
-  showToast('Потрібне спарення ADB на телефоні');
+  showToast('Потрібне 1-разове спарення ADB');
   const dlg = $('modalDialog');
   if (!dlg) return;
   dlg.innerHTML = `
-    <h3 style="margin:0 0 10px">Потрібне 1-разове спарення ADB</h3>
-    <p class="muted" style="margin-bottom:14px">${message || 'Виконайте спарення «Бездротове налагодження» у додатку MangustPro на телефоні, щоб запускати додатки на окремому віртуальному дисплеї.'}</p>
-    <div class="row-actions" style="justify-content:flex-end">
-      <button type="button" class="glass-btn accent" id="shellReqOk">Зрозуміло</button>
+    <h3 style="margin:0 0 8px">Одноразове налаштування віртуального дисплея</h3>
+    <p class="muted" style="margin-bottom:12px;font-size:13px">${message || 'Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:'}</p>
+    <div class="qr-pair-row" style="align-items:center;margin-bottom:10px">
+      <div class="qr-frame"><canvas id="adbQrCanvas" width="172" height="172"></canvas></div>
+      <ol class="muted" style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;flex:1;min-width:210px">
+        <li>На телефоні: <b>Налаштування → Для розробників → Бездротове налагодження</b> (увімкніть).</li>
+        <li>Натисніть <b>«Підключити пристрій за QR-кодом»</b> і наведіть камеру на цей QR-код.</li>
+        <li>Спарення завершиться автоматично за 1–2 с! <i>(Для OnePlus також увімкніть «Вимкнути моніторинг дозволів» внизу меню розробника.)</i></li>
+      </ol>
+    </div>
+    <p id="adbQrStatus" class="status-note" style="margin-bottom:12px"></p>
+    <div class="row-actions" style="justify-content:space-between">
+      <button type="button" class="glass-btn" id="adbQrRefresh">↻ Новий QR</button>
+      <button type="button" class="glass-btn accent" id="shellReqOk">Закрити</button>
     </div>`;
   if (!dlg.open) dlg.showModal();
+  startAdbQrSetup(dlg);
+  dlg.querySelector('#adbQrRefresh').onclick = () => startAdbQrSetup(dlg);
   dlg.querySelector('#shellReqOk').onclick = () => dlg.close();
 }
 

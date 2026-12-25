@@ -25,7 +25,7 @@ object NativeRtcBridge {
     }
 
     @JvmStatic external fun nativeInit(callback: Callback)
-    @JvmStatic external fun nativeHandleOffer(peerId: String, offerSdp: String, localIpsCsv: String): String
+    @JvmStatic external fun nativeHandleOffer(peerId: String, offerSdp: String, localIpsCsv: String, stunUrlsCsv: String): String
     @JvmStatic external fun nativeSendBinary(peerId: String, data: ByteArray): Boolean
     @JvmStatic external fun nativeClosePeer(peerId: String)
     @JvmStatic external fun nativeCloseAll()

@@ -14,6 +14,7 @@ import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.PKCS8EncodedKeySpec
@@ -27,10 +28,19 @@ import java.util.Date
 class AdbIdentity(context: Context) {
     private val keyFile = File(context.filesDir, "mangust_adb_rsa.pkcs8")
     private val pubFile = File(context.filesDir, "mangust_adb_rsa.x509")
+    private val cerFile = File(context.filesDir, "mangust_adb_rsa.cer")
 
     val keyPair: KeyPair by lazy { loadOrGenerate() }
 
     val certificate: X509Certificate by lazy {
+        if (cerFile.exists()) {
+            try {
+                cerFile.inputStream().use { inp ->
+                    return@lazy CertificateFactory.getInstance("X.509")
+                        .generateCertificate(inp) as X509Certificate
+                }
+            } catch (_: Exception) {}
+        }
         val now = System.currentTimeMillis()
         val subject = X500Name("CN=MangustPro, O=MangustPro")
         val builder = JcaX509v3CertificateBuilder(
@@ -42,7 +52,9 @@ class AdbIdentity(context: Context) {
             keyPair.public
         )
         val signer = JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private)
-        JcaX509CertificateConverter().getCertificate(builder.build(signer))
+        val cert = JcaX509CertificateConverter().getCertificate(builder.build(signer))
+        try { cerFile.writeBytes(cert.encoded) } catch (_: Exception) {}
+        cert
     }
 
     val privateKey: PrivateKey get() = keyPair.private
