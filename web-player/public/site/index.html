@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>MangustPro — Твоя Tesla. 100% Безкоштовно.</title>
+  <link rel="icon" href="../brand.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --bg:#090c14; --surface:rgba(24,30,44,.72); --border:rgba(255,255,255,.11);
+      --text:#f5f7fb; --muted:#9aa5bc; --accent:#ff5e2b; --accent2:#e11d48; --ok:#4ade80;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Inter",sans-serif;-webkit-font-smoothing:antialiased}
+    a{color:inherit;text-decoration:none}
+    .bg-glow{position:fixed;inset:0;z-index:-1;background:
+      radial-gradient(circle at 75% 15%, rgba(139,85,116,.38), transparent 45%),
+      radial-gradient(circle at 20% 75%, rgba(59,130,246,.22), transparent 45%),
+      linear-gradient(160deg,#0b0f1b 0%,#121728 50%,#090b12 100%)}
+    header{position:sticky;top:0;z-index:20;backdrop-filter:blur(20px);background:rgba(9,12,20,.75);border-bottom:1px solid var(--border)}
+    .nav{max-width:1120px;margin:0 auto;height:66px;padding:0 22px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px}
+    .brand img{width:34px;height:34px;border-radius:10px}
+    .nav-links{display:flex;gap:22px;font-size:14px;color:var(--muted)}
+    .nav-links a:hover{color:#fff}
+    .nav-cta{display:flex;gap:10px}
+    .btn{height:44px;padding:0 20px;border-radius:13px;border:1px solid var(--border);background:rgba(255,255,255,.08);color:#fff;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;transition:transform .15s,background .15s}
+    .btn:hover{background:rgba(255,255,255,.15);transform:translateY(-1px)}
+    .btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent}
+    .wrap{max-width:1120px;margin:0 auto;padding:64px 22px}
+    .hero{text-align:center;max-width:780px;margin:0 auto}
+    .badge{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(74,222,128,.14);border:1px solid rgba(74,222,128,.35);color:#86efac;font-size:13px;font-weight:600;margin-bottom:20px}
+    h1{font-size:clamp(38px,6vw,64px);line-height:1.06;letter-spacing:-.035em;margin:0 0 18px}
+    .lead{font-size:18px;line-height:1.55;color:var(--muted);margin:0 auto 30px;max-width:620px}
+    .hero-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-top:44px}
+    .card{background:var(--surface);backdrop-filter:blur(22px);border:1px solid var(--border);border-radius:22px;padding:24px;display:flex;flex-direction:column;gap:10px}
+    .card h3{margin:0;font-size:18px}
+    .card p{margin:0;color:var(--muted);font-size:14px;line-height:1.55}
+    .section-title{font-size:32px;letter-spacing:-.025em;margin:72px 0 10px;text-align:center}
+    .section-sub{text-align:center;color:var(--muted);margin:0 auto 32px;max-width:580px}
+    .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+    .step-num{font-size:13px;font-weight:800;color:var(--accent);letter-spacing:.08em}
+    footer{border-top:1px solid var(--border);padding:32px 22px;text-align:center;color:var(--muted);font-size:13px;margin-top:64px}
+    @media(max-width:720px){.nav-links{display:none}}
+  </style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+  <header>
+    <div class="nav">
+      <a class="brand" href="./"><img src="../brand.svg" alt="MangustPro"/> MangustPro</a>
+      <nav class="nav-links">
+        <a href="#features">Можливості</a>
+        <a href="#connect">Підключення</a>
+        <a href="https://github.com/MangustPro/MangustPro-Tesla" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn" href="../">Вебплеєр ↗</a>
+        <a class="btn primary" id="topDownload" href="https://github.com/MangustPro/MangustPro-Tesla/releases/latest">Завантажити APK</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div class="badge">● 100% Безкоштовно · Відкритий код · 0 ₴ назавжди</div>
+      <h1>Твоя Tesla.<br/>Окремий Android-екран.</h1>
+      <p class="lead">
+        Відкривай Waze, Google Maps, YouTube Music, Spotify, Telegram та Split-Screen пари прямо в браузері Tesla.
+        Працює на окремому віртуальному дисплеї Android 12L+ — фізичний екран телефона завжди вільний.
+      </p>
+      <div class="hero-actions">
+        <a class="btn primary" style="height:50px;padding:0 26px;font-size:15px" id="heroDownload" href="https://github.com/MangustPro/MangustPro-Tesla/releases/latest">
+          ⬇ Завантажити MangustPro APK
+        </a>
+        <a class="btn" style="height:50px;padding:0 26px;font-size:15px" href="../">
+          Відкрити Web Player ↗
+        </a>
+      </div>
+      <p id="verLine" style="margin-top:14px;font-size:13px;color:var(--muted)">Останній реліз із GitHub · Автооновлення в один клік прямо в додатку</p>
+    </section>
+
+    <h2 id="features" class="section-title">Повний функціонал — без жодних підписок</h2>
+    <p class="section-sub">Усе, що потрібно в дорозі, працює напряму між вашим телефоном і автомобілем.</p>
+
+    <section class="grid">
+      <article class="card">
+        <h3>Незалежний віртуальний дисплей</h3>
+        <p>Без root і без дублювання екрана. Через SPAKE2 Wireless ADB створюється окремий простір Android — на телефоні ви вільно користуєтесь іншими додатками.</p>
+      </article>
+      <article class="card">
+        <h3>Split-Screen пари та 7 віджетів</h3>
+        <p>Карти ліворуч, музика праворуч зі змінною межею. Годинник, Телефон, Tesla 2×2, Поїздка A/B, Музика, Погода та курси НБУ у скляному інтерфейсі.</p>
+      </article>
+      <article class="card">
+        <h3>Tesla BLE + Локальна історія батареї</h3>
+        <p>Нативна Go-бібліотека на базі офіційного SDK Tesla Vehicle Command: керування авто по Bluetooth без інтернету + безкоштовна база історії батареї SQLite.</p>
+      </article>
+      <article class="card">
+        <h3>WebCodecs + WebGL 2 + Opus 96 кбіт/с</h3>
+        <p>Апаратне декодування H.264/HEVC у Worker, мультитач до 4 пальців, клавіатура браузера авто, міст GPS із GPS Guard та синтезатор звуку двигуна.</p>
+      </article>
+      <article class="card">
+        <h3>Офлайн-голос Vosk + Панель приладів</h3>
+        <p>Голосова активація «Hey Mangust» з українською та англійською моделями без інтернету, приладова панель із камерами швидкості України та TTS.</p>
+      </article>
+      <article class="card">
+        <h3>Автооновлення з GitHub + Cloud</h3>
+        <p>Нові версії APK завантажуються і встановлюються однією кнопкою в додатку. Є також власний безкоштовний Docker Cloud-сервер (WebRTC + QR).</p>
+      </article>
+    </section>
+
+    <h2 id="connect" class="section-title">Підключення за 3 кроки</h2>
+    <p class="section-sub">Жодного софту на саму Tesla — усе відкривається у вбудованому браузері авто.</p>
+    <section class="steps">
+      <article class="card">
+        <span class="step-num">КРОК 01</span>
+        <h3>Встанови MangustPro APK</h3>
+        <p>Встанови додаток на Android 12L+, натисни «Спарити» та введи 6-значний код бездротового налагодження у сповіщенні.</p>
+      </article>
+      <article class="card">
+        <span class="step-num">КРОК 02</span>
+        <h3>Підключи Tesla до Wi-Fi телефона</h3>
+        <p>Увімкни точку доступу на смартфоні, під’єднай Tesla (або ноутбук для тесту) і натисни «Почати трансляцію».</p>
+      </article>
+      <article class="card">
+        <span class="step-num">КРОК 03</span>
+        <h3>Відкрий Web Player у браузері</h3>
+        <p>Додай у закладки <b>mangustpro.github.io/MangustPro-Tesla/</b> (або локальну адресу телефона) і користуйся робочим столом.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    MangustPro — незалежний безкоштовний open-source проєкт, не пов’язаний із Tesla Inc. ·
+    <a href="https://github.com/MangustPro/MangustPro-Tesla" style="text-decoration:underline">GitHub</a>
+  </footer>
+
+  <script>
+    fetch('https://api.github.com/repos/MangustPro/MangustPro-Tesla/releases/latest')
+      .then(r => r.json())
+      .then(rel => {
+        const apk = (rel.assets || []).find(a => a.name.endsWith('.apk'));
+        if (apk?.browser_download_url) {
+          document.getElementById('heroDownload').href = apk.browser_download_url;
+          document.getElementById('topDownload').href = apk.browser_download_url;
+          const mb = (apk.size / 1048576).toFixed(1);
+          document.getElementById('verLine').textContent = `Актуальна версія: ${rel.tag_name} (${mb} МБ) · Автооновлення в додатку`;
+        }
+      }).catch(() => {});
+  </script>
+</body>
+</html>
