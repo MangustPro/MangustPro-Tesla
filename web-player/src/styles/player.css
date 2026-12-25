@@ -203,6 +203,13 @@ body.mode-stream .launcher-overlay {
     padding: 10px 20px;
     overflow-y: auto;
   }
+  .widgets-rail {
+    height: auto;
+    overflow: visible;
+  }
+  .icons-stage {
+    padding-top: 4px;
+  }
 }
 
 /* Left Floating Glass Widgets Rail */
