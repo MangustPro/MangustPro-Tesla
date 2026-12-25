@@ -77,6 +77,7 @@ const runtime = {
   phoneBattery: null,
   phoneCharging: false,
   shellReady: false,
+  pendingLaunchAfterVideo: false,
   apps: [],        // Strictly REAL apps received from the connected Android phone
   tasks: [],
   notifications: [],
@@ -129,13 +130,14 @@ const transport = new MangustTransport({
     runtime.connected = true;
     closeAppDrawer();
     sendResize();
-    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.1' });
+    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.2' });
     showToast('Підключено до вашого Android!');
     renderAll();
   },
   onClose() {
     runtime.connected = false;
     runtime.shellReady = false;
+    runtime.pendingLaunchAfterVideo = false;
     setStreamView(false);
     renderAll();
   },
@@ -145,9 +147,17 @@ const transport = new MangustTransport({
       runtime.videoWidth = pkt.width;
       runtime.videoHeight = pkt.height;
       videoWorker?.postMessage({ type: 'config', codec: pkt.codec, width: pkt.width, height: pkt.height, data: pkt.data });
+      if (runtime.pendingLaunchAfterVideo) {
+        runtime.pendingLaunchAfterVideo = false;
+        setStreamView(true);
+      }
     } else if (pkt.type === 'video-key' || pkt.type === 'video-delta') {
       runtime.shellReady = true;
       videoWorker?.postMessage({ type: 'frame', isKey: pkt.type === 'video-key', timestampUs: pkt.timestampUs, data: pkt.data });
+      if (runtime.pendingLaunchAfterVideo) {
+        runtime.pendingLaunchAfterVideo = false;
+        setStreamView(true);
+      }
     } else if (pkt.type === 'audio-pcm') {
       audio.pushPcm16(pkt.data);
     } else if (pkt.type === 'audio-opus') {
@@ -250,6 +260,12 @@ function handleServerJson(msg) {
       runtime.vehicle = { ...runtime.vehicle, ...msg.data };
       renderVehiclePanel();
       renderWidgets();
+      break;
+    case 'shell_required':
+      runtime.shellReady = false;
+      runtime.pendingLaunchAfterVideo = false;
+      setStreamView(false);
+      showShellRequiredModal(msg.message);
       break;
     case 'vehicle_result':
       $('vehicleCmdStatus').textContent = msg.message || (msg.ok ? 'Команду виконано' : 'Помилка');
@@ -393,13 +409,29 @@ function launchShortcut(id) {
   const pair = findPair(id);
   if (pair) {
     runtime.activeSplit = { ratio: pair.ratio || 0.55 };
+    runtime.pendingLaunchAfterVideo = !runtime.shellReady;
     sendControl({ cmd: 'launch_pair', first: pair.first, second: pair.second, ratio: pair.ratio || 0.55 });
-    setStreamView(true);
+    if (runtime.shellReady) setStreamView(true);
     return;
   }
   runtime.activeSplit = null;
+  runtime.pendingLaunchAfterVideo = !runtime.shellReady;
   sendControl({ cmd: 'launch_app', package: id });
-  setStreamView(true);
+  if (runtime.shellReady) setStreamView(true);
+}
+
+function showShellRequiredModal(message) {
+  showToast('Потрібне спарення ADB на телефоні');
+  const dlg = $('modalDialog');
+  if (!dlg) return;
+  dlg.innerHTML = `
+    <h3 style="margin:0 0 10px">Потрібне 1-разове спарення ADB</h3>
+    <p class="muted" style="margin-bottom:14px">${message || 'Виконайте спарення «Бездротове налагодження» у додатку MangustPro на телефоні, щоб запускати додатки на окремому віртуальному дисплеї.'}</p>
+    <div class="row-actions" style="justify-content:flex-end">
+      <button type="button" class="glass-btn accent" id="shellReqOk">Зрозуміло</button>
+    </div>`;
+  if (!dlg.open) dlg.showModal();
+  dlg.querySelector('#shellReqOk').onclick = () => dlg.close();
 }
 
 function renderWidgets() {
@@ -426,6 +458,7 @@ function renderHome() {
     $('pageDots').innerHTML = '';
     grid.style.display = 'flex';
     const prefillHost = extractHost(saved.localUrl) || '';
+    const isHttpsSite = location.protocol === 'https:';
     grid.innerHTML = `
       <div class="glass-card" style="max-width:460px;margin:24px auto;background:var(--glass);backdrop-filter:blur(28px)">
         <h3 style="margin:0;font-size:20px">Підключіть ваш Android-телефон</h3>
@@ -435,32 +468,38 @@ function renderHome() {
           <input type="text" id="quickPhoneIp" value="${prefillHost}" placeholder="192.168.1.104" />
         </label>
         <div class="row-actions">
-          <button type="button" id="quickConnectBtn" class="glass-btn accent">Підключитися</button>
-          <button type="button" id="quickTrustBtn" class="glass-btn">1. Довірити TLS (:8443)</button>
-          <button type="button" id="quickHttpBtn" class="glass-btn">Відкрити напряму (:8080)</button>
+          <button type="button" id="quickConnectBtn" class="glass-btn accent">${isHttpsSite ? 'Відкрити плеєр на телефоні (:8080)' : 'Підключитися'}</button>
+          ${isHttpsSite ? '<button type="button" id="quickWssBtn" class="glass-btn">Підключити по WSS (:8443)</button><button type="button" id="quickTrustBtn" class="glass-btn">Довірити TLS (:8443)</button>' : ''}
         </div>
-        <p class="muted" style="font-size:12px">Порада: на HTTPS-сайті спершу натисніть «1. Довірити TLS (:8443)» і підтвердіть локальний сертифікат телефона, або натисніть «Відкрити напряму (:8080)».</p>
+        <p class="muted" style="font-size:12px">${isHttpsSite ? 'Рекомендуємо натиснути «Відкрити плеєр на телефоні (:8080)» — працює миттєво без помилок сертифіката.' : 'Переконайтесь, що трансляція в MangustPro на телефоні запущена.'}</p>
       </div>`;
 
     const ipInp = grid.querySelector('#quickPhoneIp');
     grid.querySelector('#quickConnectBtn').onclick = () => {
       const host = extractHost(ipInp.value);
       if (!host) return showToast('Введіть IP телефона');
-      const wsUrl = normalizeLocalWs(host);
+      saved.localUrl = `ws://${host}:8080/stream`; persist();
+      if (isHttpsSite) {
+        window.location.href = `http://${host}:8080/`;
+      } else {
+        const wsUrl = normalizeLocalWs(host);
+        $('inputLocalUrl').value = wsUrl;
+        transport.connectLocal(wsUrl);
+      }
+    };
+    grid.querySelector('#quickWssBtn')?.addEventListener('click', () => {
+      const host = extractHost(ipInp.value);
+      if (!host) return showToast('Введіть IP телефона');
+      const wsUrl = `wss://${host}:8443/stream`;
       $('inputLocalUrl').value = wsUrl;
       saved.localUrl = wsUrl; persist();
       transport.connectLocal(wsUrl);
-    };
-    grid.querySelector('#quickTrustBtn').onclick = () => {
+    });
+    grid.querySelector('#quickTrustBtn')?.addEventListener('click', () => {
       const host = extractHost(ipInp.value);
       if (!host) return showToast('Введіть IP телефона');
       window.open(`https://${host}:8443/`, '_blank');
-    };
-    grid.querySelector('#quickHttpBtn').onclick = () => {
-      const host = extractHost(ipInp.value);
-      if (!host) return showToast('Введіть IP телефона');
-      window.location.href = `http://${host}:8080/`;
-    };
+    });
     return;
   }
 
@@ -909,6 +948,12 @@ function bindUi() {
   $('btnConnectLocal').onclick = () => {
     const raw = $('inputLocalUrl').value.trim();
     if (!raw) return;
+    if (location.protocol === 'https:' && !/^wss?:\/\//i.test(raw)) {
+      const host = extractHost(raw);
+      saved.localUrl = `ws://${host}:8080/stream`; persist();
+      window.location.href = `http://${host}:8080/`;
+      return;
+    }
     const url = normalizeLocalWs(raw);
     $('inputLocalUrl').value = url;
     saved.localUrl = url; persist();
