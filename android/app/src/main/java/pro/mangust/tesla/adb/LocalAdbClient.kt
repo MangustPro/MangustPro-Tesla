@@ -1,0 +1,124 @@
+package pro.mangust.tesla.adb
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import pro.mangust.tesla.data.DiagnosticsLog
+
+/**
+ * Discovers local Android 12L+ Wireless Debugging ports (_adb-tls-connect._tcp & _adb-tls-pairing._tcp),
+ * executes real SPAKE2 Ed25519 pairing, and manages an authenticated ADB-over-TLSv1.3 session.
+ */
+class LocalAdbClient(private val context: Context) {
+    private val nsd = context.getSystemService(Context.NSD_SERVICE) as NsdManager
+    val identity = AdbIdentity(context)
+    private val pairingClient = AdbPairingClient(identity)
+    private val adbProto = AdbProtocol(identity)
+
+    @Volatile var connectPort: Int = -1; private set
+    @Volatile var pairingPort: Int = -1; private set
+    @Volatile var adbAuthorized: Boolean = false; private set
+
+    private var connectListener: NsdManager.DiscoveryListener? = null
+    private var pairingListener: NsdManager.DiscoveryListener? = null
+
+    fun startDiscovery(onUpdate: () -> Unit) {
+        stopDiscovery()
+        connectListener = discover("_adb-tls-connect._tcp") { port ->
+            connectPort = port
+            DiagnosticsLog.log("LocalAdb", "Discovered ADB connect port: $port")
+            onUpdate()
+        }
+        pairingListener = discover("_adb-tls-pairing._tcp") { port ->
+            pairingPort = port
+            DiagnosticsLog.log("LocalAdb", "Discovered ADB pairing port: $port")
+            onUpdate()
+        }
+    }
+
+    private fun discover(serviceType: String, onPort: (Int) -> Unit): NsdManager.DiscoveryListener {
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(regType: String) {}
+            override fun onServiceFound(service: NsdServiceInfo) {
+                @Suppress("DEPRECATION")
+                nsd.resolveService(service, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(info: NsdServiceInfo, code: Int) {}
+                    override fun onServiceResolved(info: NsdServiceInfo) {
+                        if (info.port > 0) onPort(info.port)
+                    }
+                })
+            }
+            override fun onServiceLost(service: NsdServiceInfo) {}
+            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+        }
+        try {
+            nsd.discoverServices(serviceType, NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (e: Exception) {
+            DiagnosticsLog.log("LocalAdb", "NSD discovery error: ${e.message}")
+        }
+        return listener
+    }
+
+    /** Pairs MangustPro's RSA key with Android's wireless adbd using the 6-digit code via SPAKE2. */
+    fun pairWithCode(code: String): Boolean {
+        val port = pairingPort
+        if (port <= 0) {
+            DiagnosticsLog.log("LocalAdb", "No pairing port discovered yet")
+            return false
+        }
+        val ok = pairingClient.pair("127.0.0.1", port, code)
+        if (ok && connectPort > 0) {
+            ensureConnected()
+        }
+        return ok
+    }
+
+    /** Connects to local adbd over TLSv1.3 using the authorized RSA keypair. */
+    fun ensureConnected(): Boolean {
+        if (adbProto.isConnected) {
+            adbAuthorized = true
+            return true
+        }
+        val port = connectPort
+        if (port <= 0) return false
+        val ok = adbProto.connect("127.0.0.1", port)
+        adbAuthorized = ok
+        return ok
+    }
+
+    fun execPrivilegedShell(command: String): String {
+        if (!ensureConnected()) return ""
+        return adbProto.shell(command)
+    }
+
+    fun spawnShellDisplayProcess(
+        socketName: String,
+        width: Int,
+        height: Int,
+        dpi: Int,
+        hevc: Boolean,
+        bitrateMbps: Int,
+    ): Boolean {
+        if (!ensureConnected()) return false
+        val apkPath = context.applicationInfo.sourceDir
+        val cmd = "CLASSPATH='$apkPath' app_process / pro.mangust.tesla.shell.ShellDisplayMain " +
+            "$socketName $width $height $dpi ${if (hevc) 1 else 0} $bitrateMbps"
+        DiagnosticsLog.log("LocalAdb", "Spawning privileged ShellDisplayMain on UID 2000")
+        return adbProto.spawnShell(cmd)
+    }
+
+    fun stopDiscovery() {
+        connectListener?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) {} }
+        pairingListener?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) {} }
+        connectListener = null
+        pairingListener = null
+    }
+
+    fun close() {
+        stopDiscovery()
+        adbProto.close()
+        adbAuthorized = false
+    }
+}

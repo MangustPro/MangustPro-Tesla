@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d17" />
+  <meta name="referrer" content="no-referrer" />
+  <title>MangustPro · Web Player</title>
+  <link rel="icon" href="./brand.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./src/styles/player.css" />
+</head>
+<body class="state-disconnected">
+  <main id="screen" aria-label="Екран MangustPro">
+    <!-- Live Android Virtual Display Video Surface -->
+    <canvas id="streamCanvas" aria-label="Віртуальний дисплей Android"></canvas>
+    <div id="splitDivider" class="split-divider" hidden role="separator" aria-orientation="vertical" aria-label="Змінити пропорції вікон">
+      <span class="split-handle"></span>
+    </div>
+
+    <!-- Full-Bleed Tesla Launcher Home -->
+    <section id="launcherOverlay" class="launcher-overlay" aria-label="Робочий стіл MangustPro">
+      <!-- Luminous Abstract Flowing Wallpaper -->
+      <div id="wallpaperLayer" class="wallpaper-layer theme-aurora">
+        <svg class="wallpaper-waves" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <defs>
+            <radialGradient id="wOrb1" cx="72%" cy="22%" r="55%">
+              <stop offset="0%" stop-color="#8b5574" stop-opacity="0.72"/>
+              <stop offset="55%" stop-color="#48365c" stop-opacity="0.45"/>
+              <stop offset="100%" stop-color="#141829" stop-opacity="0"/>
+            </radialGradient>
+            <linearGradient id="wRibbon" x1="0%" y1="30%" x2="100%" y2="70%">
+              <stop offset="0%" stop-color="#233754" stop-opacity="0.88"/>
+              <stop offset="52%" stop-color="#4f4d87" stop-opacity="0.78"/>
+              <stop offset="100%" stop-color="#6b4668" stop-opacity="0.65"/>
+            </linearGradient>
+            <radialGradient id="wOrb2" cx="25%" cy="80%" r="52%">
+              <stop offset="0%" stop-color="#643b5c" stop-opacity="0.58"/>
+              <stop offset="100%" stop-color="#0d1120" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          <rect width="1600" height="1000" fill="#111524"/>
+          <circle cx="1150" cy="210" r="560" fill="url(#wOrb1)"/>
+          <circle cx="420" cy="780" r="520" fill="url(#wOrb2)"/>
+          <path d="M-80,440 C260,260 560,340 860,480 C1160,620 1380,550 1680,410 L1680,690 C1380,820 1120,760 820,620 C520,480 240,420 -80,620 Z" fill="url(#wRibbon)"/>
+        </svg>
+      </div>
+
+      <!-- Minimal Transparent Status Bar (Matches Tesla / iPadOS aesthetic) -->
+      <header class="status-bar">
+        <button type="button" id="btnBrandMenu" class="brand-chip" title="Підключення та налаштування">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 18V6l5 6.5L12 8l3 4.5L20 6v12"/>
+          </svg>
+          <span>MangustPro</span>
+        </button>
+
+        <button type="button" id="btnShadeHandle" class="top-handle" title="Сповіщення та підключення" aria-label="Відкрити шторку">
+          <span></span>
+        </button>
+
+        <div class="status-right">
+          <button type="button" id="btnConnStatus" class="status-meta" title="Стан підключення">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
+            <span id="statusWifiLabel">Wi-Fi</span>
+            <span id="statusBatLabel">88%</span>
+            <span id="notifDot" class="notif-dot" hidden></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Main Open Workspace: Left Floating Glass Widgets + Right Floating App Icons -->
+      <div class="home-canvas">
+        <aside id="widgetsColumn" class="widgets-rail" aria-label="Віджети">
+          <div id="widgetsGrid" class="widgets-stack"></div>
+        </aside>
+
+        <section class="icons-stage" aria-label="Застосунки на робочому столі">
+          <div id="homeGrid" class="icons-grid"></div>
+        </section>
+      </div>
+
+      <!-- Bottom Minimal Navigation: Page Dots + Apps Drawer Button -->
+      <footer class="home-footer">
+        <div class="footer-left">
+          <button type="button" id="btnEditHome" class="subtle-pill" hidden>Готово</button>
+        </div>
+        <div id="pageDots" class="page-dots" role="tablist" aria-label="Сторінки робочого столу"></div>
+        <div class="footer-right">
+          <button type="button" id="btnOpenDrawer" class="glass-dock-btn" title="Бібліотека застосунків, вікна, підключення" aria-label="Меню застосунків">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/>
+              <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/>
+              <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/>
+              <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>
+            </svg>
+          </button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- Fullscreen Frosted Drawer Overlay (Apps Library / Open Tasks / Connection & Cloud / Personalization) -->
+    <section id="appDrawerOverlay" class="drawer-overlay" hidden aria-label="Бібліотека та налаштування">
+      <div class="drawer-shell">
+        <header class="drawer-head">
+          <nav class="drawer-tabs" role="tablist">
+            <button type="button" class="dtab active" data-dtab="apps">Застосунки</button>
+            <button type="button" class="dtab" data-dtab="tasks">Відкриті</button>
+            <button type="button" class="dtab" data-dtab="connect">Підключення</button>
+            <button type="button" class="dtab" data-dtab="customize">Персоналізація</button>
+          </nav>
+          <button type="button" id="btnCloseDrawer" class="close-circle" aria-label="Закрити">×</button>
+        </header>
+
+        <!-- Apps Library -->
+        <div id="dpanelApps" class="drawer-panel">
+          <div class="drawer-toolbar">
+            <input type="search" id="appSearch" placeholder="Пошук застосунків Android…" autocomplete="off" />
+            <button type="button" id="btnCreatePair" class="glass-btn accent">+ Пара застосунків</button>
+            <button type="button" id="btnToggleHomeEdit" class="glass-btn">Редагувати екран</button>
+          </div>
+          <div id="appsGrid" class="drawer-apps-grid"></div>
+        </div>
+
+        <!-- Running Tasks -->
+        <div id="dpanelTasks" class="drawer-panel" hidden>
+          <div class="drawer-toolbar">
+            <h2 style="margin:0;font-size:17px">Відкриті вікна на віртуальному дисплеї</h2>
+            <button type="button" id="btnCloseAllTasks" class="glass-btn danger">Закрити всі</button>
+          </div>
+          <div id="tasksGrid" class="tasks-grid"></div>
+        </div>
+
+        <!-- Local & Cloud Connection -->
+        <div id="dpanelConnect" class="drawer-panel" hidden>
+          <div class="connect-grid">
+            <article class="glass-card">
+              <h3>Локальне підключення (Android Hotspot / USB)</h3>
+              <p class="muted">Підключіть Tesla до точки доступу телефона (або телефон до ноутбука по USB) і натисніть «Підключитися».</p>
+              <label class="field">
+                <span>Адреса WebSocket телефона</span>
+                <input type="text" id="inputLocalUrl" placeholder="ws://192.168.43.1:8080/stream" />
+              </label>
+              <div class="row-actions">
+                <button type="button" id="btnConnectLocal" class="glass-btn accent">Підключитися</button>
+                <button type="button" id="btnAutoDiscover" class="glass-btn">Автопошук</button>
+              </div>
+              <p id="localStatus" class="status-note"></p>
+            </article>
+
+            <article class="glass-card">
+              <h3>MangustPro Cloud (Власний безкоштовний сервер)</h3>
+              <p class="muted">Для входу з iPhone або без телефона в авто. Відскануйте QR або введіть 6 цифр у своєму MangustPro Cloud.</p>
+              <label class="field">
+                <span>Адреса Cloud-сервера</span>
+                <input type="text" id="inputCloudUrl" placeholder="http://127.0.0.1:8787" />
+              </label>
+              <div class="cloud-pair-box">
+                <canvas id="cloudQrCanvas" width="132" height="132"></canvas>
+                <div class="cloud-code-wrap">
+                  <span class="muted">6-значний код</span>
+                  <strong id="cloudPairCode" class="pair-code">------</strong>
+                  <label class="check-row"><input type="checkbox" id="chkRememberBrowser" checked /><span>Запам’ятати браузер</span></label>
+                </div>
+              </div>
+              <div class="row-actions">
+                <button type="button" id="btnStartCloudPair" class="glass-btn accent">Отримати код / QR</button>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- Personalization (Widgets & Wallpapers) -->
+        <div id="dpanelCustomize" class="drawer-panel" hidden>
+          <div class="connect-grid">
+            <article class="glass-card">
+              <h3>Шпалери робочого столу</h3>
+              <p class="muted">Оберіть готовий фон або синхронізуйте власне фото з Android-додатка MangustPro.</p>
+              <div class="wall-presets" id="wallPresets">
+                <button type="button" class="wall-swatch active" data-wall="aurora" style="background:linear-gradient(135deg,#171c30,#5f406b,#354672)">Аврора</button>
+                <button type="button" class="wall-swatch" data-wall="midnight" style="background:linear-gradient(135deg,#09111f,#17375e,#0f172a)">Океан</button>
+                <button type="button" class="wall-swatch" data-wall="ember" style="background:linear-gradient(135deg,#181018,#6b2538,#23192d)">Карбон</button>
+                <button type="button" class="wall-swatch" data-wall="forest" style="background:linear-gradient(135deg,#0c1816,#1b4338,#111d24)">Смарагд</button>
+              </div>
+            </article>
+
+            <article class="glass-card">
+              <h3>Віджети на домашньому екрані</h3>
+              <p class="muted">Оберіть до 7 віджетів та їхній розмір (компактний або розширений).</p>
+              <button type="button" id="btnEditWidgets" class="glass-btn accent">Налаштувати віджети</button>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Low Phone Battery Warning (hidden by default!) -->
+    <aside id="lowPhoneBattery" class="stream-warning" role="alert" hidden>
+      <div>
+        <strong id="lowBatteryTitle">Низький заряд телефона</strong>
+        <p>Під’єднайте телефон до зарядки.</p>
+      </div>
+      <button type="button" id="btnCloseBatteryWarn" aria-label="Закрити">×</button>
+    </aside>
+
+    <!-- Floating Music Pill (hidden until media plays!) -->
+    <aside id="floatingMusic" class="floating-music" hidden aria-label="Музичний плеєр">
+      <img id="musicArt" class="music-art" alt="" />
+      <div class="music-meta">
+        <strong id="musicTitle"></strong>
+        <small id="musicArtist"></small>
+      </div>
+      <div class="music-controls">
+        <button type="button" data-media="prev" aria-label="Попередній">⏮</button>
+        <button type="button" data-media="playpause" aria-label="Пауза / Грати">⏯</button>
+        <button type="button" data-media="next" aria-label="Наступний">⏭</button>
+      </div>
+    </aside>
+
+    <!-- Right-Edge Subtle Handle (exact sleek pill on right edge) -->
+    <button id="edgeTrigger" type="button" class="edge-pill-trigger" aria-label="Відкрити бічне меню">
+      <span></span>
+    </button>
+
+    <button id="driveBackdrop" type="button" class="drive-backdrop" hidden aria-label="Закрити панель"></button>
+
+    <!-- Sleek Frosted Edge Slide-out Menu -->
+    <aside id="edgeMenu" class="edge-menu" hidden aria-label="Швидке меню">
+      <div class="edge-actions">
+        <button type="button" data-edge="home" title="Додому">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/></svg>
+          <span>Додому</span>
+        </button>
+        <button type="button" data-edge="back" title="Назад">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
+          <span>Назад</span>
+        </button>
+        <button type="button" data-edge="tasks" title="Відкриті">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
+          <span>Вікна</span>
+        </button>
+        <button type="button" data-edge="keyboard" title="Клавіатура">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 15h8"/></svg>
+          <span>Текст</span>
+        </button>
+        <button type="button" data-edge="trip" title="Поїздка">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          <span>Поїздка</span>
+        </button>
+        <button type="button" data-edge="engine" title="Звук двигуна">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8"/></svg>
+          <span>Двигун</span>
+        </button>
+        <button type="button" data-edge="vehicle" title="Tesla">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 16h14l1-5-2-4H6L4 11l1 5Z"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/></svg>
+          <span>Tesla</span>
+        </button>
+        <button type="button" data-edge="voice" title="Асистент">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v4"/></svg>
+          <span>Голос</span>
+        </button>
+        <button type="button" data-edge="notifications" title="Сповіщення">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c-2-2-3-2-3-9"/></svg>
+          <span>Події</span>
+        </button>
+      </div>
+      <div id="edgeFavorites" class="edge-favorites"></div>
+    </aside>
+
+    <!-- Frosted Drive Tools Drawer (ONLY active panel visible!) -->
+    <aside id="driveTools" class="drive-tools" hidden aria-label="Інструменти поїздки">
+      <div class="drive-bar">
+        <p id="driveGpsStatus" class="gps-pill" hidden>GPS активний</p>
+        <button type="button" id="btnCloseDriveTools" class="close-circle" aria-label="Закрити">×</button>
+      </div>
+
+      <section class="drive-card" data-drive-panel="trip" hidden>
+        <h2>Лічильник поїздки</h2>
+        <dl class="trip-metrics">
+          <div><dt>Лічильник</dt><dd id="tripSlot">A</dd></div>
+          <div><dt>Відстань</dt><dd id="tripDistance">0.0 км</dd></div>
+          <div><dt>Час у русі</dt><dd id="tripTime">00:00</dd></div>
+          <div><dt>Середня швидкість</dt><dd id="tripSpeed">0 км/год</dd></div>
+          <div><dt>Поточна швидкість</dt><dd id="tripCurrentSpeed">0 км/год</dd></div>
+          <div><dt>Джерело GPS</dt><dd id="tripGpsSource">Браузер</dd></div>
+        </dl>
+        <div class="row-actions">
+          <button type="button" id="btnTripToggleSlot" class="glass-btn">Змінити A/B</button>
+          <button type="button" id="btnTripReset" class="glass-btn danger">Скинути</button>
+        </div>
+      </section>
+
+      <section class="drive-card" data-drive-panel="engine" hidden>
+        <h2>Звук двигуна</h2>
+        <fieldset id="engineChoices" class="radio-grid">
+          <label><input type="radio" name="engineTone" value="off" checked /><span>Вимкнено</span></label>
+          <label><input type="radio" name="engineTone" value="v8" /><span>V8 Muscle</span></label>
+          <label><input type="radio" name="engineTone" value="sport" /><span>Спорт</span></label>
+          <label><input type="radio" name="engineTone" value="turbo" /><span>Турбо</span></label>
+          <label><input type="radio" name="engineTone" value="space" /><span>Космос</span></label>
+        </fieldset>
+        <label class="field">
+          <span>Гучність</span>
+          <input type="range" id="engineVolume" min="0" max="100" value="45" />
+        </label>
+        <p id="engineStatus" class="muted">Оберіть тембр — звук реагуватиме на швидкість авто.</p>
+        <button type="button" id="btnEnginePreview" class="glass-btn accent" disabled>Перевірити звук</button>
+      </section>
+
+      <section class="drive-card" data-drive-panel="voice" hidden>
+        <h2>Асистент · Hey Mangust</h2>
+        <p id="voiceStatus" class="muted">Готовий до запуску Gemini Live або голосової команди.</p>
+        <button type="button" id="btnLaunchGemini" class="glass-btn accent">Запустити Gemini Live</button>
+      </section>
+
+      <section class="drive-card" data-drive-panel="vehicle" hidden>
+        <h2>Керування Tesla</h2>
+        <div class="subtabs">
+          <button type="button" class="subtab active" data-vtab="controls">Керування</button>
+          <button type="button" class="subtab" data-vtab="battery">Батарея</button>
+        </div>
+        <div id="vehicleControlsTab">
+          <p id="vehicleParkWarning" class="muted">Режим Park · Захищений доступ PIN.</p>
+          <div class="vehicle-cmd-grid">
+            <button type="button" data-vcmd="unlock">Відімкнути</button>
+            <button type="button" data-vcmd="lock">Замкнути</button>
+            <button type="button" data-vcmd="frunk">Капот</button>
+            <button type="button" data-vcmd="trunk">Багажник</button>
+            <button type="button" data-vcmd="charge_port">Порт зарядки</button>
+            <button type="button" data-vcmd="climate_toggle">Клімат</button>
+            <button type="button" data-vcmd="windows_vent">Провітрити</button>
+            <button type="button" data-vcmd="flash_lights">Помигати</button>
+            <button type="button" data-vcmd="honk">Сигнал</button>
+            <button type="button" data-vcmd="door_fl">Двері водія</button>
+          </div>
+          <p id="vehicleCmdStatus" class="status-note"></p>
+        </div>
+        <div id="vehicleBatteryTab" hidden>
+          <dl class="trip-metrics">
+            <div><dt>Заряд</dt><dd id="batLevel">—%</dd></div>
+            <div><dt>Запас ходу</dt><dd id="batRange">— км</dd></div>
+            <div><dt>Ємність</dt><dd id="batCapacity">— кВт·год</dd></div>
+            <div><dt>Напруга</dt><dd id="batVoltage">— В</dd></div>
+            <div><dt>Температура</dt><dd id="batTemp">— °C</dd></div>
+            <div><dt>Потужність</dt><dd id="batPower">— кВт</dd></div>
+          </dl>
+          <canvas id="batteryChart" width="320" height="110"></canvas>
+        </div>
+      </section>
+
+      <section class="drive-card" data-drive-panel="notifications" hidden>
+        <div class="panel-head">
+          <h2>Сповіщення</h2>
+          <button type="button" id="btnClearNotifs" class="glass-btn" style="height:34px;padding:0 12px;font-size:12px">Очистити</button>
+        </div>
+        <div id="shadeNotifications" class="notif-list"></div>
+      </section>
+
+      <section class="drive-card" data-drive-panel="keyboard" hidden>
+        <h2>Клавіатура авто</h2>
+        <p class="muted">Текст миттєво передається в активне поле Android.</p>
+        <div class="kbd-row">
+          <input type="text" id="carKeyboardInput" placeholder="Введіть текст…" autocomplete="off" />
+          <button type="button" id="btnCarKeyboardSend" class="glass-btn accent">Надіслати</button>
+        </div>
+        <div class="row-actions">
+          <button type="button" data-key="Enter" class="glass-btn">Enter ↵</button>
+          <button type="button" data-key="Backspace" class="glass-btn">⌫</button>
+          <button type="button" data-key="Escape" class="glass-btn">Esc</button>
+        </div>
+      </section>
+    </aside>
+
+    <dialog id="modalDialog" class="mp-dialog"></dialog>
+    <div id="toast" class="mp-toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+services:
+  mangust-cloud:
+    image: node:22-alpine
+    working_dir: /app/cloud-server
+    command: sh -c "npm install --omit=dev && node server.js"
+    ports:
+      - "8787:8787"
+    volumes:
+      - ../:/app
+    restart: unless-stopped
+
+  # Optional: Self-hosted Android 13 in Docker (Redroid) for iPhone/Cloud-only streaming
+  # Uncomment on a Linux VPS with binder_linux & ashmem kernel modules:
+  # redroid:
+  #   image: redroid/redroid:13.0.0-latest
+  #   privileged: true
+  #   ports:
+  #     - "5555:5555"
+  #   volumes:
+  #     - redroid_data:/data
+  #   command:
+  #     - androidboot.redroid_width=1280
+  #     - androidboot.redroid_height=720
+  #     - androidboot.redroid_dpi=200
+  #     - androidboot.redroid_gpu_mode=guest
+  #   restart: unless-stopped
+
+volumes:
+  redroid_data:

@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <title>MangustPro</title>
+  <style>
+    :root {
+      --bg:#080a0f; --card:#121722; --card2:#182030; --border:rgba(255,255,255,.1);
+      --text:#f4f6fb; --muted:#94a3b8; --accent:#ff5e2b; --accent2:#e11d48; --ok:#22c55e; --danger:#ef4444;
+    }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding-bottom:84px; }
+    header { position:sticky; top:0; z-index:10; background:rgba(8,10,15,.92); backdrop-filter:blur(14px); padding:14px 18px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid var(--border); }
+    .brand { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:800; }
+    .logo { width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,var(--accent),var(--accent2)); display:grid; place-items:center; color:#fff; font-weight:900; }
+    .pill { font-size:11px; padding:4px 10px; border-radius:999px; background:rgba(34,197,94,.16); color:#86efac; font-weight:600; }
+    main { padding:16px; max-width:680px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:18px; padding:16px; display:flex; flex-direction:column; gap:12px; }
+    .hero { background:radial-gradient(circle at top right, rgba(255,94,43,.22), transparent 55%), var(--card); }
+    h2 { margin:0; font-size:17px; }
+    p { margin:0; color:var(--muted); font-size:13px; line-height:1.45; }
+    .btn { height:46px; border-radius:14px; border:1px solid var(--border); background:var(--card2); color:var(--text); font-size:14px; font-weight:700; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; width:100%; }
+    .btn.primary { background:linear-gradient(135deg,var(--accent),var(--accent2)); border:none; color:#fff; }
+    .btn.danger { background:rgba(239,68,68,.2); border-color:rgba(239,68,68,.45); color:#fca5a5; }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid rgba(255,255,255,.06); }
+    .row:first-of-type { border-top:none; }
+    .row label { font-size:14px; font-weight:500; }
+    .row small { display:block; color:var(--muted); font-size:12px; margin-top:2px; }
+    input[type="checkbox"] { width:22px; height:22px; accent-color:var(--accent); }
+    input[type="number"], input[type="text"], input[type="password"] { height:38px; border-radius:10px; border:1px solid var(--border); background:#0b0f18; color:#fff; padding:0 10px; font-size:14px; width:136px; }
+    .codebox { background:#090c14; border:1px solid var(--border); border-radius:12px; padding:10px 12px; font-family:ui-monospace,monospace; font-size:12px; color:#93c5fd; word-break:break-all; line-height:1.5; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+    .stat { background:rgba(255,255,255,.04); border-radius:12px; padding:10px; }
+    .stat small { color:var(--muted); font-size:11px; }
+    .stat strong { display:block; font-size:18px; margin-top:3px; }
+    .status-dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--muted); }
+    .status-dot.ok { background:var(--ok); }
+    canvas.chart { width:100%; height:110px; background:#090c14; border:1px solid var(--border); border-radius:12px; }
+    nav.bottom { position:fixed; left:0; right:0; bottom:0; height:68px; background:rgba(12,16,24,.96); border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(4,1fr); }
+    nav.bottom button { border:none; background:none; color:var(--muted); font-size:12px; font-weight:600; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; }
+    nav.bottom button.active { color:var(--accent); }
+    .view[hidden] { display:none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="logo">M</span> MangustPro</div>
+    <span class="pill" id="modePill">100% Безкоштовно</span>
+  </header>
+
+  <main>
+    <!-- HOME VIEW -->
+    <section id="vHome" class="view">
+      <div class="card hero">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2>Трансляція на Tesla / Ноутбук</h2>
+          <span id="runBadge" class="pill" style="background:rgba(148,163,184,.16);color:#cbd5e1">Зупинено</span>
+        </div>
+        <p id="vdInfo">Після SPAKE2-спарення ADB створюється окремий віртуальний дисплей — фізичний екран телефона лишається вільним.</p>
+        <button id="btnToggleStream" class="btn primary">▶ Почати трансляцію</button>
+        <div class="codebox" id="urlBox">HTTP: http://192.168.43.1:8080<br/>HTTPS/WSS: https://192.168.43.1:8443</div>
+        <div class="codebox" id="usbBox">💻 Тест на ноутбуці по USB:<br/>adb forward tcp:8080 tcp:8080 → http://127.0.0.1:8080</div>
+      </div>
+
+      <div class="card" id="updateBanner" hidden style="border-color:rgba(255,94,43,.5)">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2 id="updTitle">Доступне оновлення MangustPro</h2>
+          <span class="pill" id="updBadge">GitHub</span>
+        </div>
+        <p id="updNote">Нова версія готова до встановлення одним натисканням.</p>
+        <div id="updBarWrap" hidden style="height:6px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden">
+          <div id="updBar" style="height:100%;width:0%;background:linear-gradient(90deg,#ff5e2b,#e11d48);transition:width .2s"></div>
+        </div>
+        <button id="btnInstallUpdate" class="btn primary" onclick="MangustNative.installUpdate()">⬇ Оновити MangustPro</button>
+      </div>
+
+      <div class="card">
+        <h2>Швидкі інструменти</h2>
+        <div class="grid2">
+          <button class="btn" onclick="MangustNative.openDashboard()">🧭 Панель приладів + TTS</button>
+          <button class="btn" onclick="MangustNative.pickWallpaper()">🖼️ Шпалери авто</button>
+          <button class="btn" onclick="MangustNative.openSaver()">🌙 Заставка</button>
+          <button class="btn" onclick="MangustNative.openHotspotSettings()">📶 Точка доступу</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Майстер дозволів (без Root)</h2>
+        <div class="row">
+          <div><label><span class="status-dot" id="dotVd"></span>SPAKE2 Бездротове налагодження (ADB)</label><small>Незалежний віртуальний дисплей + Split-Screen</small></div>
+          <button class="btn primary" style="width:auto;padding:0 14px;height:36px" onclick="MangustNative.startAdbPairing()">Спарити</button>
+        </div>
+        <div class="row">
+          <div><label><span class="status-dot" id="dotA11y"></span>Керування дотиками (Accessibility)</label><small>Резервний мультитач і жести</small></div>
+          <button class="btn" style="width:auto;padding:0 14px;height:36px" onclick="MangustNative.openAccessibility()">Відкрити</button>
+        </div>
+        <div class="row">
+          <div><label><span class="status-dot" id="dotIme"></span>Клавіатура браузера авто (IME)</label><small>Введення тексту з браузера Tesla</small></div>
+          <button class="btn" style="width:auto;padding:0 14px;height:36px" onclick="MangustNative.openImeSettings()">Відкрити</button>
+        </div>
+        <div class="row">
+          <div><label><span class="status-dot" id="dotNotif"></span>Сповіщення і медіа</label><small>Банери, обкладинки, Phone Key</small></div>
+          <button class="btn" style="width:auto;padding:0 14px;height:36px" onclick="MangustNative.openNotificationAccess()">Відкрити</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TESLA & BATTERY VIEW -->
+    <section id="vTesla" class="view" hidden>
+      <div class="card">
+        <h2>Tesla BLE (Нативний Go SDK) + Fleet API</h2>
+        <p id="bleStatus">Офіційний криптографічний протокол Tesla BLE (ECDH P-256) працює напряму без інтернету і без платних проксі.</p>
+        <div class="grid2">
+          <button class="btn primary" onclick="MangustNative.scanTeslaBle()">🔵 Пошук Tesla BLE</button>
+          <button class="btn" onclick="MangustNative.enrollTeslaPhoneKey()">🔑 Додати ключ (NFC)</button>
+          <button class="btn" onclick="MangustNative.sendTeslaCommand('unlock')">🔓 Відімкнути</button>
+          <button class="btn" onclick="MangustNative.sendTeslaCommand('lock')">🔒 Замкнути</button>
+          <button class="btn" onclick="MangustNative.sendTeslaCommand('frunk')">⬆️ Капот</button>
+          <button class="btn" onclick="MangustNative.sendTeslaCommand('trunk')">⬇️ Багажник</button>
+        </div>
+        <div class="row"><label>VIN автомобіля</label><input type="text" id="set_teslaVin" placeholder="5YJ3..." /></div>
+        <div class="row"><label>PIN керування в Park</label><input type="password" id="set_teslaPin" maxlength="4" /></div>
+        <div class="row"><label>Fleet API Token (опц.)</label><input type="password" id="set_teslaFleetToken" placeholder="Bearer..." /></div>
+        <button class="btn danger" onclick="MangustNative.deleteTeslaKey()">Видалити збережений BLE-ключ</button>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <h2>Локальна історія батареї (SQLite · 0 грн)</h2>
+          <button class="btn danger" style="width:auto;height:34px;padding:0 12px;font-size:12px" onclick="MangustNative.clearBatteryHistory()">Очистити</button>
+        </div>
+        <div class="grid2">
+          <div class="stat"><small>Заряд</small><strong id="bLvl">—%</strong></div>
+          <div class="stat"><small>Запас ходу</small><strong id="bRng">— км</strong></div>
+          <div class="stat"><small>Ємність</small><strong id="bCap">— кВт·год</strong></div>
+          <div class="stat"><small>Напруга / Темп.</small><strong id="bVt">—</strong></div>
+        </div>
+        <canvas id="phoneBatChart" class="chart" width="320" height="110"></canvas>
+        <p id="batCount">Записів у локальній базі SQLite: 0</p>
+      </div>
+    </section>
+
+    <!-- SETTINGS VIEW -->
+    <section id="vSettings" class="view" hidden>
+      <div class="card">
+        <h2>Відео й звук (H.264 / HEVC / Opus)</h2>
+        <div class="row"><label>HEVC (H.265)</label><input type="checkbox" id="set_hevc" /></div>
+        <div class="row"><label>Режим сумісності H.264 Baseline</label><input type="checkbox" id="set_legacyVideo" /></div>
+        <div class="row"><label>Адаптивний бітрейт (4–12 Мбіт/с)</label><input type="checkbox" id="set_adaptiveBitrate" /></div>
+        <div class="row"><label>Бітрейт, Мбіт/с</label><input type="number" id="set_bitrateMbps" min="2" max="16" /></div>
+        <div class="row"><label>Масштаб відео, % (50–100)</label><input type="number" id="set_videoScalePct" min="50" max="100" /></div>
+        <div class="row"><label>Щільність екрана, DPI</label><input type="number" id="set_densityDpi" min="120" max="480" /></div>
+        <div class="row"><label>Динамічний FPS (до 60)</label><input type="checkbox" id="set_dynamicFps" /></div>
+        <div class="row"><label>Передавати звук застосунків</label><input type="checkbox" id="set_audioEnabled" /></div>
+        <div class="row"><label>Стиснення Opus (96 кбіт/с)</label><input type="checkbox" id="set_opusAudio" /></div>
+        <div class="row"><label>Затримка звуку, мс</label><input type="number" id="set_audioDelayMs" min="15" max="300" /></div>
+      </div>
+
+      <div class="card">
+        <h2>Офлайн голосовий асистент (Vosk · «Hey Mangust»)</h2>
+        <p id="voskStatus">Вбудований рушій Vosk готовий. Завантажте легку офлайн-модель українською або англійською (100% без інтернету в авто):</p>
+        <div class="row"><label>Слухати «Hey Mangust» під час сеансу</label><input type="checkbox" id="set_wakeWordEnabled" /></div>
+        <div class="grid2">
+          <button class="btn primary" onclick="MangustNative.downloadVoskModel('uk')">🇺🇦 Модель UA (~44 МБ)</button>
+          <button class="btn" onclick="MangustNative.downloadVoskModel('en')">🇬🇧 Модель EN (~40 МБ)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Керування, GPS і Автозапуск</h2>
+        <div class="row"><label>Показувати сповіщення телефона в авто</label><input type="checkbox" id="set_forwardNotifications" /></div>
+        <div class="row"><label>Приховувати банери сповіщень</label><input type="checkbox" id="set_muteAlertBanners" /></div>
+        <div class="row"><label>Клавіатура браузера авто</label><input type="checkbox" id="set_carKeyboard" /></div>
+        <div class="row"><label>Мост GPS із браузера + GPS Guard</label><input type="checkbox" id="set_locationBridge" /></div>
+        <div class="row"><label>Автозапуск із заряджанням USB</label><input type="checkbox" id="set_chargingStart" /></div>
+        <div class="row"><label>Затримка зупинки після від’єднання, с</label><input type="number" id="set_unplugDelaySec" min="0" max="300" /></div>
+        <div class="row"><label>Автозупинка без браузера, хв (0=вимк)</label><input type="number" id="set_autoStopMinutes" min="0" max="120" /></div>
+        <div class="row"><label>Відновлювати після перезавантаження</label><input type="checkbox" id="set_restoreOnBoot" /></div>
+        <div class="row"><label>Порт HTTP сервера</label><input type="number" id="set_serverPort" min="1024" max="65535" /></div>
+      </div>
+
+      <div class="card">
+        <h2>Оновлення з GitHub і Діагностика</h2>
+        <p id="settingsVer">Поточна версія: v1.0.0 · Репозиторій: MangustPro/MangustPro-Tesla</p>
+        <div class="grid2">
+          <button class="btn primary" onclick="MangustNative.checkForUpdates()">🔄 Перевірити оновлення</button>
+          <button class="btn" onclick="MangustNative.installUpdate()">⬇ Встановити останній APK</button>
+        </div>
+        <button class="btn" onclick="MangustNative.exportDiagnostics()">📦 Експортувати ZIP зі звітом</button>
+        <button class="btn danger" onclick="MangustNative.resetSettings()">🗑️ Скинути всі налаштування</button>
+      </div>
+    </section>
+
+    <!-- CLOUD & LAPTOP GUIDE VIEW -->
+    <section id="vGuide" class="view" hidden>
+      <div class="card">
+        <h2>💻 Як тестувати прямо зараз на ноутбуці</h2>
+        <p>1. Підключіть телефон кабелем USB (або підключіть ноутбук до точки доступу телефона).</p>
+        <p>2. Натисніть <b>«Почати трансляцію»</b> на вкладці «Головна».</p>
+        <p>3. Запустіть на Mac <code>./test-on-laptop.sh</code> або <code>adb forward tcp:8080 tcp:8080</code> та відкрийте <b>http://127.0.0.1:8080</b>.</p>
+      </div>
+      <div class="card">
+        <h2>☁️ Власний MangustPro Cloud (Docker / VPS)</h2>
+        <p>Для входу з iPhone чи без телефона в авто запустіть безкоштовний <code>cloud-server/</code> на власному ПК або VPS і вкажіть адресу:</p>
+        <div class="row"><label>URL Cloud-сервера</label><input type="text" id="set_cloudServerUrl" placeholder="https://..." style="width:180px" /></div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottom">
+    <button class="active" data-v="vHome">🏠<span>Головна</span></button>
+    <button data-v="vTesla">🚗<span>Tesla</span></button>
+    <button data-v="vSettings">⚙️<span>Налашт.</span></button>
+    <button data-v="vGuide">💻<span>Тест/Cloud</span></button>
+  </nav>
+
+  <script>
+    let currentState = null;
+    const fields = [
+      'hevc','legacyVideo','adaptiveBitrate','bitrateMbps','videoScalePct','densityDpi','dynamicFps',
+      'audioEnabled','opusAudio','audioDelayMs','forwardNotifications','muteAlertBanners','carKeyboard',
+      'locationBridge','chargingStart','unplugDelaySec','autoStopMinutes','restoreOnBoot','wakeWordEnabled',
+      'serverPort','teslaVin','teslaPin','teslaFleetToken','cloudServerUrl'
+    ];
+
+    document.querySelectorAll('nav.bottom button').forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll('nav.bottom button').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.view').forEach(v => v.hidden = v.id !== btn.dataset.v);
+      };
+    });
+
+    document.getElementById('btnToggleStream').onclick = () => {
+      if (currentState?.running) MangustNative.stopStreaming();
+      else MangustNative.startStreaming();
+    };
+
+    fields.forEach(k => {
+      const el = document.getElementById('set_' + k);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        const val = el.type === 'checkbox' ? el.checked : (el.type === 'number' ? Number(el.value) : el.value);
+        MangustNative.saveSettings(JSON.stringify({ [k]: val }));
+      });
+    });
+
+    function drawBatteryChart(history) {
+      const c = document.getElementById('phoneBatChart');
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      const pts = (history || []).map(x => Number(x.levelPct ?? x)).filter(n => !isNaN(n));
+      if (pts.length < 2) return;
+      ctx.strokeStyle = '#ff5e2b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      pts.forEach((v, i) => {
+        const x = (i / (pts.length - 1)) * (c.width - 20) + 10;
+        const y = c.height - 12 - (v / 100) * (c.height - 24);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    window.refreshState = () => {
+      try { currentState = JSON.parse(MangustNative.getState()); } catch { return; }
+
+      const running = Boolean(currentState.running);
+      const badge = document.getElementById('runBadge');
+      badge.textContent = currentState.independentDisplay ? 'Вірт. дисплей' : (running ? 'Активно' : 'Зупинено');
+      badge.style.background = running ? 'rgba(34,197,94,.2)' : 'rgba(148,163,184,.16)';
+      badge.style.color = running ? '#86efac' : '#cbd5e1';
+
+      const btn = document.getElementById('btnToggleStream');
+      btn.textContent = running ? '⏹ Зупинити трансляцію' : '▶ Почати трансляцію';
+      btn.className = running ? 'btn danger' : 'btn primary';
+
+      document.getElementById('vdInfo').textContent = currentState.statusMessage && currentState.running
+        ? currentState.statusMessage
+        : 'Окремий віртуальний дисплей через бездротове налагодження (без дублювання екрана — телефон завжди залишається вільним!).';
+
+      document.getElementById('urlBox').innerHTML = 'HTTP (локально): ' + currentState.playerUrl + '<br/>HTTPS/WSS (TLS): ' + currentState.tlsUrl;
+      document.getElementById('usbBox').innerHTML = '💻 Тест на ноутбуці по USB:<br/>' + currentState.usbCmd + ' → http://127.0.0.1:' + currentState.port;
+
+      document.getElementById('dotVd').classList.toggle('ok', !!currentState.independentDisplay);
+      document.getElementById('dotA11y').classList.toggle('ok', !!currentState.accessibilityReady);
+      document.getElementById('dotIme').classList.toggle('ok', !!currentState.imeReady);
+      document.getElementById('dotNotif').classList.toggle('ok', !!currentState.notifReady);
+
+      document.getElementById('voskStatus').textContent = currentState.voskModelReady
+        ? '✓ Офлайн-модель Vosk встановлена — голосове «Hey Mangust» працює без інтернету!'
+        : 'Офлайн-рушій Vosk вшито в APK. Завантажте модель українською або англійською (без інтернету в авто):';
+
+      const upd = currentState.update || {};
+      const uInfo = upd.info;
+      const ver = currentState.versionName || '1.0.0';
+      document.getElementById('settingsVer').textContent =
+        `Поточна версія: v${ver}` + (upd.status ? ` · ${upd.status}` : ' · GitHub: MangustPro/MangustPro-Tesla');
+      const banner = document.getElementById('updateBanner');
+      if (uInfo?.available || upd.downloading) {
+        banner.hidden = false;
+        document.getElementById('updTitle').textContent = uInfo?.latestVersion
+          ? `Доступне оновлення MangustPro v${uInfo.latestVersion}`
+          : 'Оновлення MangustPro';
+        document.getElementById('updNote').textContent = upd.status || uInfo?.notes || 'Нова версія на GitHub Releases.';
+        document.getElementById('updBarWrap').hidden = !upd.downloading;
+        document.getElementById('updBar').style.width = (upd.progress || 0) + '%';
+        document.getElementById('btnInstallUpdate').disabled = !!upd.downloading;
+        document.getElementById('btnInstallUpdate').textContent = upd.downloading
+          ? `Завантаження… ${upd.progress || 0}%`
+          : `⬇ Оновити до v${uInfo?.latestVersion || ''}`;
+      } else {
+        banner.hidden = true;
+      }
+
+      const s = currentState.settings || {};
+      fields.forEach(k => {
+        const el = document.getElementById('set_' + k);
+        if (!el || s[k] === undefined) return;
+        if (el.type === 'checkbox') el.checked = Boolean(s[k]);
+        else el.value = s[k];
+      });
+
+      const t = currentState.tesla || {};
+      document.getElementById('bleStatus').textContent = t.sessionEstablished
+        ? '✓ Криптографічна BLE-сесія з Tesla активна! Команди працюють офлайн.'
+        : (t.bleNativeLoaded
+          ? 'Нативний Go SDK Tesla BLE (libmangust_tesla.so) готовий. Натисніть «Пошук Tesla BLE» біля авто або тестуйте в симуляторі.'
+          : 'Режим симулятора / Fleet API.');
+      document.getElementById('bLvl').textContent = (t.batteryLevel ?? '—') + '%';
+      document.getElementById('bRng').textContent = Math.round(t.rangeKm ?? 0) + ' км';
+      document.getElementById('bCap').textContent = (t.capacityKwh ?? '—') + ' кВт·год';
+      document.getElementById('bVt').textContent = `${t.voltage ?? '—'} В · ${t.tempC ?? '—'}°C`;
+      document.getElementById('batCount').textContent = 'Записів у локальній базі SQLite: ' + (currentState.batteryHistory?.length || 0);
+      drawBatteryChart(currentState.batteryHistory?.length >= 2 ? currentState.batteryHistory.slice().reverse() : t.history);
+    };
+
+    window.refreshState();
+    setInterval(window.refreshState, 3000);
+  </script>
+</body>
+</html>

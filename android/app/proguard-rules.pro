@@ -1,0 +1,5 @@
+-keep class pro.mangust.tesla.** { *; }
+-keepclassmembers class pro.mangust.tesla.ui.MainActivity$MangustBridge { *; }
+-keepclassmembers class pro.mangust.tesla.dashboard.DashboardActivity$DashboardBridge { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**

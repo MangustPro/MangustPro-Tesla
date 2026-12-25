@@ -1,0 +1,13 @@
+{
+  "name": "mangustpro-cloud-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted 100% Free MangustPro Cloud Pairing & WebRTC Signaling Server",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

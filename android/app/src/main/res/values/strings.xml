@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MangustPro</string>
+    <string name="accessibility_label">MangustPro · Керування дотиками</string>
+    <string name="accessibility_desc">Дозволяє MangustPro передавати дотики, мультитач і жести з екрана Tesla на віртуальний дисплей Android.</string>
+    <string name="ime_label">MangustPro · Клавіатура авто</string>
+    <string name="notif_listener_label">MangustPro · Сповіщення і медіа</string>
+</resources>

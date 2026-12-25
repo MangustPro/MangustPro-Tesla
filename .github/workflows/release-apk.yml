@@ -1,0 +1,81 @@
+name: Build & Publish MangustPro APK Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.1)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23"
+
+      - name: Setup Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;27.2.12479018"
+
+      - name: Build Web Player & Bundle into Android Assets
+        working-directory: web-player
+        run: |
+          npm install
+          npm run build
+          mkdir -p ../android/app/src/main/assets/player
+          cp -R dist/* ../android/app/src/main/assets/player/
+
+      - name: Cross-compile libmangust_tesla.so (arm64-v8a)
+        working-directory: native-tesla
+        run: |
+          NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p ../android/app/src/main/jniLibs/arm64-v8a
+          go mod tidy
+          CGO_ENABLED=1 GOOS=android GOARCH=arm64 \
+            CC="$TOOLCHAIN/aarch64-linux-android32-clang" \
+            CXX="$TOOLCHAIN/aarch64-linux-android32-clang++" \
+            go build -buildmode=c-shared -ldflags="-s -w" \
+            -o ../android/app/src/main/jniLibs/arm64-v8a/libmangust_tesla.so .
+          rm -f ../android/app/src/main/jniLibs/arm64-v8a/libmangust_tesla.h
+
+      - name: Decode Signing Keystore (if configured)
+        if: ${{ secrets.MANGUST_KEYSTORE_BASE64 != '' }}
+        run: |
+          mkdir -p android/keystore
+          echo "${{ secrets.MANGUST_KEYSTORE_BASE64 }}" | base64 -d > android/keystore/mangustpro.jks
+
+      - name: Build MangustPro.apk
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../MangustPro.apk
+
+      - name: Create GitHub Release with MangustPro.apk
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: MangustPro ${{ inputs.tag || github.ref_name }}
+          files: MangustPro.apk
+          generate_release_notes: true
