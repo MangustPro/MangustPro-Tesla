@@ -59,8 +59,30 @@
         </div>
         <p id="vdInfo">Після SPAKE2-спарення ADB створюється окремий віртуальний дисплей — фізичний екран телефона лишається вільним.</p>
         <button id="btnToggleStream" class="btn primary">▶ Почати трансляцію</button>
-        <div class="codebox" id="urlBox">HTTP: http://192.168.43.1:8080<br/>HTTPS/WSS: https://192.168.43.1:8443</div>
-        <div class="codebox" id="usbBox">💻 Тест на ноутбуці по USB:<br/>adb forward tcp:8080 tcp:8080 → http://127.0.0.1:8080</div>
+
+        <div style="background:rgba(255,255,255,.04);border:1px solid var(--border);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <strong style="font-size:14px">🔗 Підключити браузер Tesla / Ноутбук</strong>
+            <span id="pairedBadge" class="pill" hidden style="background:rgba(34,197,94,.18);color:#86efac">0 пристроїв</span>
+          </div>
+          <p style="font-size:12px">Відкрийте <b style="color:#fff">https://mangustpro.github.io/MangustPro-Tesla/</b> та введіть 6 цифр або відскануйте QR камерою:</p>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="text" id="browserCodeInput" maxlength="6" inputmode="numeric" placeholder="6 цифр коду" style="flex:1;width:auto;text-align:center;font-size:17px;letter-spacing:.18em;font-weight:700" />
+            <button class="btn primary" style="width:auto;padding:0 16px;height:38px" onclick="pairBrowser()">Підключити</button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <small id="browserPairStatusText" style="color:#93c5fd"></small>
+            <button id="btnClearPaired" hidden onclick="MangustNative.clearPairedBrowsers()" style="background:none;border:none;color:#fca5a5;font-size:11px;cursor:pointer;padding:2px 4px">Скинути</button>
+          </div>
+        </div>
+
+        <details style="font-size:12px;color:var(--muted)">
+          <summary style="cursor:pointer;user-select:none">Локальний IP / USB для розширеного тесту</summary>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+            <div class="codebox" id="urlBox">HTTP: http://192.168.43.1:8080<br/>HTTPS/WSS: https://192.168.43.1:8443</div>
+            <div class="codebox" id="usbBox">💻 Тест на ноутбуці по USB:<br/>adb forward tcp:8080 tcp:8080 → http://127.0.0.1:8080</div>
+          </div>
+        </details>
       </div>
 
       <div class="card" id="updateBanner" hidden style="border-color:rgba(255,94,43,.5)">
@@ -242,6 +264,17 @@
       };
     });
 
+    function pairBrowser() {
+      const inp = document.getElementById('browserCodeInput');
+      const val = (inp.value || '').replace(/\D/g, '');
+      if (val.length !== 6) {
+        document.getElementById('browserPairStatusText').textContent = 'Введіть рівно 6 цифр з екрана браузера';
+        return;
+      }
+      MangustNative.pairBrowserCode(val);
+      inp.value = '';
+    }
+
     document.getElementById('btnToggleStream').onclick = () => {
       if (currentState?.running) MangustNative.stopStreaming();
       else MangustNative.startStreaming();
@@ -296,6 +329,15 @@
         '📶 Локально (HTTP): ' + currentState.playerUrl + '<br/>' +
         '🔒 Локально (WSS): ' + currentState.tlsUrl;
       document.getElementById('usbBox').innerHTML = '💻 Тест на ноутбуці по USB:<br/>' + currentState.usbCmd + ' → http://127.0.0.1:' + currentState.port;
+
+      const pairedCount = currentState.pairedCount || 0;
+      const pBadge = document.getElementById('pairedBadge');
+      const pClr = document.getElementById('btnClearPaired');
+      pBadge.hidden = pairedCount === 0;
+      pClr.hidden = pairedCount === 0;
+      if (pairedCount > 0) pBadge.textContent = `Запам’ятовано: ${pairedCount}`;
+      document.getElementById('browserPairStatusText').textContent = currentState.browserPairStatus ||
+        (pairedCount > 0 ? 'Браузер запам’ятовано — підключення автоматичне!' : 'Введіть 6 цифр з екрана браузера (один раз)');
 
       document.getElementById('dotVd').classList.toggle('ok', !!currentState.independentDisplay);
       if (currentState.pairingPort > 0) {

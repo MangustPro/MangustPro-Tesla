@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer" />
   <title>MangustPro · Web Player</title>
   <link rel="icon" href="./brand.svg" type="image/svg+xml" />
-  <script type="module" crossorigin src="./assets/index-BV_j6brW.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DJzSFPtp.css">
+  <script type="module" crossorigin src="./assets/index-IVGVj2WB.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DbDI0VpW.css">
 </head>
 <body class="state-disconnected">
   <main id="screen" aria-label="Екран MangustPro">
@@ -62,8 +62,8 @@
         <div class="status-right">
           <button type="button" id="btnConnStatus" class="status-meta" title="Стан підключення">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
-            <span id="statusWifiLabel">Wi-Fi</span>
-            <span id="statusBatLabel">88%</span>
+            <span id="statusWifiLabel">Очікування</span>
+            <span id="statusBatLabel">—</span>
             <span id="notifDot" class="notif-dot" hidden></span>
           </button>
         </div>
@@ -135,14 +135,33 @@
         <div id="dpanelConnect" class="drawer-panel" hidden>
           <div class="connect-grid">
             <article class="glass-card">
-              <h3>Локальне підключення (Android Hotspot / USB)</h3>
-              <p class="muted">Підключіть Tesla до точки доступу телефона (або телефон до ноутбука по USB) і натисніть «Підключитися».</p>
+              <h3>Швидке підключення (QR / 6 цифр · P2P)</h3>
+              <p class="muted">Як у Catsla: без введення IP і помилок сертифіката. Обмін кодом іде захищеним E2E-каналом, а трансляція — напряму між пристроями.</p>
+              <div class="cloud-pair-box">
+                <div class="qr-frame"><canvas id="drawerQrCanvas" width="144" height="144"></canvas></div>
+                <div class="cloud-code-wrap">
+                  <span class="muted">Код для MangustPro</span>
+                  <strong id="drawerPairCode" class="pair-code">------</strong>
+                  <div class="row-actions">
+                    <button type="button" id="btnDrawerNewCode" class="glass-btn" style="height:34px;padding:0 12px;font-size:12px">Новий код</button>
+                    <button type="button" id="btnDrawerUnpair" class="glass-btn danger" hidden style="height:34px;padding:0 12px;font-size:12px">Відв’язати</button>
+                  </div>
+                </div>
+              </div>
+              <p id="drawerPairStatus" class="status-note"></p>
+            </article>
+
+            <article class="glass-card">
+              <h3>Локальний IP / USB (Розширене)</h3>
+              <p class="muted">Введіть IP телефона (наприклад <code>192.168.1.104</code> або <code>127.0.0.1</code> по USB <code>adb forward</code>).</p>
               <label class="field">
-                <span>Адреса WebSocket телефона</span>
-                <input type="text" id="inputLocalUrl" placeholder="ws://192.168.43.1:8080/stream" />
+                <span>IP або WebSocket адреса телефона</span>
+                <input type="text" id="inputLocalUrl" placeholder="192.168.1.104 або wss://192.168.1.104:8443/stream" />
               </label>
               <div class="row-actions">
                 <button type="button" id="btnConnectLocal" class="glass-btn accent">Підключитися</button>
+                <button type="button" id="btnTrustCert" class="glass-btn">Довірити TLS (:8443)</button>
+                <button type="button" id="btnOpenDirectHttp" class="glass-btn">Відкрити напряму (:8080)</button>
                 <button type="button" id="btnAutoDiscover" class="glass-btn">Автопошук</button>
               </div>
               <p id="localStatus" class="status-note"></p>
@@ -156,7 +175,7 @@
                 <input type="text" id="inputCloudUrl" placeholder="http://127.0.0.1:8787" />
               </label>
               <div class="cloud-pair-box">
-                <canvas id="cloudQrCanvas" width="132" height="132"></canvas>
+                <div class="qr-frame"><canvas id="cloudQrCanvas" width="132" height="132"></canvas></div>
                 <div class="cloud-code-wrap">
                   <span class="muted">6-значний код</span>
                   <strong id="cloudPairCode" class="pair-code">------</strong>

@@ -1,16 +1,19 @@
 /**
  * MangustPro Unified Transport Layer
  * Supports:
- * 1. Direct Local WebSocket (WS/WSS) over Android Hotspot OR USB adb forward (127.0.0.1:8080 for Laptop testing)
- * 2. Self-Hosted MangustPro Cloud (WebRTC DataChannel + QR/6-digit pairing)
+ * 1. Zero-Config Direct WebRTC P2P (QR / 6-digit E2E MQTT signaling -> Local LAN/Hotspot UDP P2P)
+ * 2. Direct Local WebSocket (WS/WSS) over Android Hotspot OR USB adb forward (127.0.0.1:8080)
+ * 3. Self-Hosted MangustPro Cloud (WebRTC DataChannel + QR/6-digit pairing)
  */
 
 import { parseServerPacket, processorPacket } from './protocol.js';
+import { DirectRtcLink } from './direct-rtc.js';
 
 export class MangustTransport {
   #ws = null;
   #pc = null;
   #dc = null;
+  #direct = null;
   #mode = 'disconnected';
   #url = '';
   #reconnectTimer = null;
@@ -22,11 +25,33 @@ export class MangustTransport {
 
   get connected() {
     return (this.#ws && this.#ws.readyState === WebSocket.OPEN) ||
-           (this.#dc && this.#dc.readyState === 'open');
+           (this.#dc && this.#dc.readyState === 'open') ||
+           Boolean(this.#direct && this.#direct.connected);
   }
 
   get mode() {
     return this.#mode;
+  }
+
+  connectDirectP2P(pairSecret) {
+    this.disconnect();
+    this.#explicitClose = false;
+    this.#mode = 'direct-p2p';
+    this.#direct = new DirectRtcLink({
+      onStatus: (state, text) => this.cb.onStatus?.(state, text),
+      onOpen: () => {
+        this.sendBinary(processorPacket());
+        this.cb.onOpen?.();
+      },
+      onClose: () => {
+        this.cb.onClose?.();
+      },
+      onPacketRaw: (buf) => {
+        const pkt = parseServerPacket(buf);
+        if (pkt) this.cb.onPacket?.(pkt);
+      },
+    });
+    this.#direct.connect(pairSecret);
   }
 
   connectLocal(url) {
@@ -187,6 +212,9 @@ export class MangustTransport {
   }
 
   sendBinary(uint8Array) {
+    if (this.#mode === 'direct-p2p' && this.#direct) {
+      return this.#direct.sendBinary(uint8Array);
+    }
     if (this.#dc && this.#dc.readyState === 'open') {
       this.#dc.send(uint8Array);
       return true;
@@ -201,6 +229,7 @@ export class MangustTransport {
   disconnect() {
     this.#explicitClose = true;
     clearTimeout(this.#reconnectTimer);
+    if (this.#direct) { try { this.#direct.close(); } catch {} this.#direct = null; }
     if (this.#dc) { try { this.#dc.close(); } catch {} this.#dc = null; }
     if (this.#pc) { try { this.#pc.close(); } catch {} this.#pc = null; }
     if (this.#ws) { try { this.#ws.close(); } catch {} this.#ws = null; }

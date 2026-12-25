@@ -658,7 +658,71 @@ body.mode-stream .launcher-overlay {
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid var(--border);
 }
-#cloudQrCanvas { background: #fff; border-radius: 10px; padding: 5px; }
+#cloudQrCanvas, #drawerQrCanvas, #quickQrCanvas { display: block; border-radius: 10px; }
+.qr-frame {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+.connect-hero-card {
+  width: min(560px, 100%);
+  margin: 14px auto;
+  background: rgba(16, 20, 32, 0.72);
+  backdrop-filter: blur(30px) saturate(145%);
+  -webkit-backdrop-filter: blur(30px) saturate(145%);
+  border: 1px solid var(--border);
+  border-radius: 26px;
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: var(--shadow);
+}
+.qr-pair-row {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  flex-wrap: wrap;
+}
+.pair-code-lg {
+  font-size: 36px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  font-family: ui-monospace, monospace;
+  color: #fff;
+}
+.pulse-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent-warm);
+  box-shadow: 0 0 0 0 rgba(255, 94, 43, 0.7);
+  animation: mpPulse 1.8s infinite;
+  flex-shrink: 0;
+}
+@keyframes mpPulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 94, 43, 0.65); }
+  70% { box-shadow: 0 0 0 12px rgba(255, 94, 43, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 94, 43, 0); }
+}
+.advanced-collapse {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.advanced-collapse summary { cursor: pointer; user-select: none; }
+.mobile-pair-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at top right, rgba(255, 94, 43, 0.25), #090b12 65%);
+}
 .cloud-code-wrap { display: flex; flex-direction: column; gap: 6px; }
 .pair-code { font-size: 28px; letter-spacing: 0.18em; font-family: ui-monospace, monospace; }
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }

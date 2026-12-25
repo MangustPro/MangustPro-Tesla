@@ -24,6 +24,7 @@ import pro.mangust.tesla.data.SettingsStore
 import pro.mangust.tesla.input.NotificationBridgeService
 import pro.mangust.tesla.input.RemoteKeyboardService
 import pro.mangust.tesla.input.TouchService
+import pro.mangust.tesla.stream.DirectSignalingClient
 import pro.mangust.tesla.stream.StreamingService
 import pro.mangust.tesla.tesla.TeslaController
 import pro.mangust.tesla.voice.WakeWordEngine
@@ -40,7 +41,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var settings: SettingsStore
     private lateinit var tesla: TeslaController
     private lateinit var adbClient: LocalAdbClient
+    private val bridge = MangustBridge()
     @Volatile private var adbPairStatus: String = ""
+    @Volatile private var browserPairStatus: String = ""
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -78,12 +81,29 @@ class MainActivity : AppCompatActivity() {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             settings.allowFileAccess = true
-            addJavascriptInterface(MangustBridge(), "MangustNative")
+            addJavascriptInterface(bridge, "MangustNative")
             loadUrl("file:///android_asset/phone/index.html")
         }
         setContentView(webView)
         requestRuntimePermissions()
         AppUpdater.checkLatest(this) { _, _ -> notifyUiRefresh() }
+        handleDeepLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDeepLink(intent)
+    }
+
+    private fun handleDeepLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (data.scheme == "mangustpro" && data.host == "pair") {
+            val code = data.getQueryParameter("code")?.filter { it.isDigit() } ?: ""
+            if (code.length == 6) {
+                bridge.pairBrowserCode(code)
+            }
+        }
     }
 
     override fun onStart() {
@@ -150,6 +170,8 @@ class MainActivity : AppCompatActivity() {
                 put("pairingPort", adbClient.pairingPort)
                 put("connectPort", adbClient.connectPort)
                 put("adbPairStatus", adbPairStatus.ifBlank { adbClient.lastPairError })
+                put("browserPairStatus", browserPairStatus)
+                put("pairedCount", settings.getPairedBrowsers().size)
                 put("port", settings.serverPort)
                 put("localIp", ip)
                 put("playerUrl", "http://$ip:${settings.serverPort}")
@@ -206,6 +228,43 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun pairBrowserCode(code: String) {
+            val clean = code.filter { it.isDigit() }
+            if (clean.length != 6) {
+                browserPairStatus = "Введіть рівно 6 цифр коду з браузера"
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, browserPairStatus, Toast.LENGTH_SHORT).show()
+                    notifyUiRefresh()
+                }
+                return
+            }
+            if (!StreamingService.isRunning) startStreaming()
+            browserPairStatus = "Підключення браузера ($clean)…"
+            notifyUiRefresh()
+            DirectSignalingClient.pairOneShot(
+                settings = settings,
+                rawCode = clean,
+                activeClient = StreamingService.instance?.getActiveSignaling(),
+            ) { ok, msg ->
+                browserPairStatus = msg
+                runOnUiThread {
+                    StreamingService.instance?.refreshPairedBrowsers()
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                    notifyUiRefresh()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun clearPairedBrowsers() = runOnUiThread {
+            settings.clearPairedBrowsers()
+            StreamingService.instance?.refreshPairedBrowsers()
+            browserPairStatus = "Збережені браузери скинуто"
+            Toast.makeText(this@MainActivity, browserPairStatus, Toast.LENGTH_SHORT).show()
+            notifyUiRefresh()
+        }
+
+        @JavascriptInterface
         fun pairAdbManual(portStr: String, code: String) {
             val cleanCode = code.trim()
             val port = portStr.trim().toIntOrNull() ?: 0
@@ -225,9 +284,11 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
                     if (ok && StreamingService.isRunning) {
-                        val svc = Intent(this@MainActivity, StreamingService::class.java)
-                            .setAction(StreamingService.ACTION_START)
-                        ContextCompat.startForegroundService(this@MainActivity, svc)
+                        StreamingService.instance?.retryShellDisplay() ?: run {
+                            val svc = Intent(this@MainActivity, StreamingService::class.java)
+                                .setAction(StreamingService.ACTION_START)
+                            ContextCompat.startForegroundService(this@MainActivity, svc)
+                        }
                     }
                     notifyUiRefresh()
                 }

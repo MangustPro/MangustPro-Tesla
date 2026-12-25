@@ -147,6 +147,32 @@ class SettingsStore(context: Context) {
         get() = prefs.getString("wallpaperDataUrl", "") ?: ""
         set(v) = prefs.edit().putString("wallpaperDataUrl", v).apply()
 
+    var pairedBrowsersJson: String
+        get() = prefs.getString("pairedBrowsersJson", "[]") ?: "[]"
+        set(v) = prefs.edit().putString("pairedBrowsersJson", v).apply()
+
+    fun getPairedBrowsers(): List<String> = try {
+        val arr = org.json.JSONArray(pairedBrowsersJson)
+        (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    fun addPairedBrowser(secret: String) {
+        val clean = secret.trim()
+        if (clean.isEmpty()) return
+        val list = getPairedBrowsers().filter { it != clean }.toMutableList()
+        list.add(0, clean)
+        while (list.size > 5) list.removeAt(list.lastIndex)
+        val arr = org.json.JSONArray()
+        list.forEach { arr.put(it) }
+        pairedBrowsersJson = arr.toString()
+    }
+
+    fun clearPairedBrowsers() {
+        pairedBrowsersJson = "[]"
+    }
+
     var serverPort: Int
         get() = prefs.getInt("serverPort", 8080)
         set(v) = prefs.edit().putInt("serverPort", v).apply()
@@ -194,6 +220,7 @@ class SettingsStore(context: Context) {
         put("serverPort", serverPort)
         put("useTls", useTls)
         put("performanceMode", performanceMode)
+        put("pairedCount", getPairedBrowsers().size)
     }
 
     fun applyJson(obj: JSONObject) {

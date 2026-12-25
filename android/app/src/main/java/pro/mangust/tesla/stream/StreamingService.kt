@@ -57,6 +57,7 @@ class StreamingService : Service() {
 
     private lateinit var settings: SettingsStore
     private lateinit var server: UnifiedStreamServer
+    private lateinit var directSignaling: DirectSignalingClient
     private lateinit var locationBridge: MockLocationBridge
     private lateinit var adbClient: LocalAdbClient
     private lateinit var shellClient: ShellDisplayClient
@@ -98,14 +99,76 @@ class StreamingService : Service() {
             tlsPort = 8443,
             onClientConnected = { client -> onClientConnected(client) },
             onClientDisconnected = { _ ->
-                if (server.clientCount == 0) lastClientDisconnectAt = System.currentTimeMillis()
-                updateNotification("Очікування Tesla / браузера (порт ${settings.serverPort})")
+                if (totalClientCount() == 0) lastClientDisconnectAt = System.currentTimeMillis()
+                updateNotification("Очікування Tesla / браузера (QR або порт ${settings.serverPort})")
+            },
+            onBinaryMessage = { client, bytes -> handleClientPacket(client, bytes) }
+        )
+
+        directSignaling = DirectSignalingClient(
+            context = this,
+            settings = settings,
+            onClientConnected = { client -> onClientConnected(client) },
+            onClientDisconnected = { _ ->
+                if (totalClientCount() == 0) lastClientDisconnectAt = System.currentTimeMillis()
+                updateNotification("Очікування Tesla / браузера (QR або порт ${settings.serverPort})")
             },
             onBinaryMessage = { client, bytes -> handleClientPacket(client, bytes) }
         )
 
         shellClient = ShellDisplayClient(adbClient, settings) { pktFromShell ->
-            server.broadcastBinary(pktFromShell)
+            broadcastBinaryPacket(pktFromShell)
+        }
+    }
+
+    private fun totalClientCount(): Int = server.clientCount + directSignaling.clientCount
+
+    private fun broadcastBinaryPacket(payload: ByteArray) {
+        server.broadcastBinary(payload)
+        directSignaling.broadcastBinary(payload)
+    }
+
+    fun getActiveSignaling(): DirectSignalingClient = directSignaling
+
+    fun refreshPairedBrowsers() {
+        if (::directSignaling.isInitialized) directSignaling.refreshSubscriptions()
+    }
+
+    fun retryShellDisplay() {
+        if (!isRunning || shellClient.active) return
+        adbClient.startDiscovery {
+            startShellIfAdbReady()
+        }
+        startShellIfAdbReady()
+    }
+
+    private fun startShellIfAdbReady() {
+        if (adbClient.connectPort > 0 && !shellClient.active && isRunning) {
+            statusMessage = "Підключення до Wireless ADB (порт ${adbClient.connectPort})…"
+            shellClient.start(1280, 720) { ok ->
+                independentDisplayActive = ok
+                if (ok) {
+                    statusMessage = "Окремий віртуальний дисплей активний (телефон вільний!)"
+                    DiagnosticsLog.log("Streaming", "Independent VirtualDisplay active on shell UID 2000")
+                    updateNotification("Віртуальний дисплей активний · P2P + HTTP:${settings.serverPort}")
+                    if (settings.autoHotspot) {
+                        shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "start_hotspot")))
+                    }
+                    sendJsonToClients(JSONObject().apply {
+                        put("type", "shell_ready")
+                        put("ok", true)
+                        put("displayId", 1)
+                    })
+                } else {
+                    statusMessage = "Увімкніть «Бездротове налагодження» і виконайте спарення в майстрі"
+                    updateNotification("Потрібне спарення бездротового налагодження")
+                    sendJsonToClients(JSONObject().apply {
+                        put("type", "shell_ready")
+                        put("ok", false)
+                        put("displayId", 0)
+                    })
+                }
+            }
         }
     }
 
@@ -122,33 +185,11 @@ class StreamingService : Service() {
         statusMessage = "Пошук локального Wireless ADB…"
 
         server.start()
+        directSignaling.start()
 
         // Connect to local Wireless Debugging (ADB TLS) and launch TRUE Independent VirtualDisplay
         adbClient.startDiscovery {
-            if (adbClient.connectPort > 0 && !shellClient.active && isRunning) {
-                statusMessage = "Підключення до Wireless ADB (порт ${adbClient.connectPort})…"
-                shellClient.start(1280, 720) { ok ->
-                    independentDisplayActive = ok
-                    if (ok) {
-                        statusMessage = "Окремий віртуальний дисплей активний (телефон вільний!)"
-                        DiagnosticsLog.log("Streaming", "Independent VirtualDisplay active on shell UID 2000")
-                        updateNotification("Віртуальний дисплей активний · HTTP:${settings.serverPort}")
-                        sendJsonToClients(JSONObject().apply {
-                            put("type", "shell_ready")
-                            put("ok", true)
-                            put("displayId", 1)
-                        })
-                    } else {
-                        statusMessage = "Увімкніть «Бездротове налагодження» і виконайте спарення в майстрі"
-                        updateNotification("Потрібне спарення бездротового налагодження")
-                        sendJsonToClients(JSONObject().apply {
-                            put("type", "shell_ready")
-                            put("ok", false)
-                            put("displayId", 0)
-                        })
-                    }
-                }
-            }
+            startShellIfAdbReady()
         }
 
         if (settings.wakeWordEnabled) wakeWord.start()
@@ -157,8 +198,8 @@ class StreamingService : Service() {
         return START_STICKY
     }
 
-    private fun onClientConnected(client: UnifiedStreamServer.ClientSession) {
-        updateNotification("Підключено клієнтів: ${server.clientCount}")
+    private fun onClientConnected(client: StreamClient) {
+        updateNotification("Підключено клієнтів: ${totalClientCount()}")
         client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
             put("type", "shell_ready")
             put("ok", shellClient.active)
@@ -184,10 +225,10 @@ class StreamingService : Service() {
 
     fun sendJsonToClients(json: JSONObject) {
         if (!isRunning) return
-        server.broadcastBinary(Protocol.encodeServerJson(json))
+        broadcastBinaryPacket(Protocol.encodeServerJson(json))
     }
 
-    private fun handleClientPacket(client: UnifiedStreamServer.ClientSession, data: ByteArray) {
+    private fun handleClientPacket(client: StreamClient, data: ByteArray) {
         if (data.isEmpty()) return
         val type = data[0]
         val typeInt = type.toInt() and 0xFF
@@ -228,7 +269,7 @@ class StreamingService : Service() {
         }
     }
 
-    private fun handleControlJson(client: UnifiedStreamServer.ClientSession, rawPacket: ByteArray, json: JSONObject) {
+    private fun handleControlJson(client: StreamClient, rawPacket: ByteArray, json: JSONObject) {
         val cmd = json.optString("cmd")
         if (cmd in setOf("request_keyframe", "launch_app", "launch_pair", "split_resize", "focus_task", "close_task", "close_all_tasks")) {
             if (shellClient.active) {
@@ -275,7 +316,7 @@ class StreamingService : Service() {
         })
     }
 
-    private fun sendInstalledApps(client: UnifiedStreamServer.ClientSession) {
+    private fun sendInstalledApps(client: StreamClient) {
         val pm = packageManager
         val mainIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val resolved = pm.queryIntentActivities(mainIntent, PackageManager.MATCH_ALL)
@@ -330,7 +371,7 @@ class StreamingService : Service() {
 
     private fun checkAutoStop() {
         val mins = settings.autoStopMinutes
-        if (mins <= 0 || server.clientCount > 0) return
+        if (mins <= 0 || totalClientCount() > 0) return
         if (System.currentTimeMillis() - lastClientDisconnectAt > mins * 60_000L) {
             stopEverything()
             stopSelf()
@@ -371,6 +412,7 @@ class StreamingService : Service() {
         shellClient.stop()
         locationBridge.disable()
         adbClient.close()
+        if (::directSignaling.isInitialized) directSignaling.stop()
         server.stop()
     }
 

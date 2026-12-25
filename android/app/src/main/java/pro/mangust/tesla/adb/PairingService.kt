@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import pro.mangust.tesla.R
 import pro.mangust.tesla.data.DiagnosticsLog
+import pro.mangust.tesla.stream.StreamingService
 import kotlin.concurrent.thread
 
 /**
@@ -44,6 +45,7 @@ class PairingService : Service() {
                     DiagnosticsLog.log("PairingService", "SPAKE2 pairing result=$ok")
                     if (ok) {
                         showNotification("Успішно спарено! Незалежний віртуальний дисплей готовий.")
+                        StreamingService.instance?.retryShellDisplay()
                     } else {
                         showNotification("Помилка спарення (порт ${adbClient.pairingPort}). Відкрийте «Підключити за кодом» ще раз.")
                     }

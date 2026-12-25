@@ -346,7 +346,38 @@ object ShellDisplayMain {
                 for (tid in listTaskIdsOnDisplay()) exec("cmd activity remove-task $tid")
                 pushTasksList()
             }
+            "start_hotspot" -> toggleHotspot(true)
+            "stop_hotspot" -> toggleHotspot(false)
             "stop" -> running = false
+        }
+    }
+
+    @SuppressLint("PrivateApi", "WrongConstant")
+    private fun toggleHotspot(enable: Boolean) {
+        try {
+            val atCls = Class.forName("android.app.ActivityThread")
+            val sysMain = atCls.getMethod("systemMain").invoke(null)
+            val sysCtx = atCls.getMethod("getSystemContext").invoke(sysMain) as android.content.Context
+            val shellCtx = sysCtx.createPackageContext("com.android.shell", 0)
+            val tethering = shellCtx.getSystemService("tethering") ?: return
+            val tmCls = Class.forName("android.net.TetheringManager")
+            if (!enable) {
+                tmCls.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tethering, 0)
+                return
+            }
+            val reqBuilderCls = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
+            val builder = reqBuilderCls.getConstructor(Int::class.javaPrimitiveType).newInstance(0)
+            val req = reqBuilderCls.getMethod("build").invoke(builder)
+            val reqCls = Class.forName("android.net.TetheringManager\$TetheringRequest")
+            val cbCls = Class.forName("android.net.TetheringManager\$StartTetheringCallback")
+            val cb = java.lang.reflect.Proxy.newProxyInstance(
+                cbCls.classLoader, arrayOf(cbCls)
+            ) { _, _, _ -> null }
+            val execDirect = java.util.concurrent.Executor { it.run() }
+            tmCls.getMethod("startTethering", reqCls, java.util.concurrent.Executor::class.java, cbCls)
+                .invoke(tethering, req, execDirect, cb)
+        } catch (e: Exception) {
+            System.err.println("MangustShell hotspot note: ${e.message}")
         }
     }
 

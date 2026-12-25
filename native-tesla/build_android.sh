@@ -15,7 +15,7 @@ GOOS=android \
 GOARCH=arm64 \
 CC="$TOOLCHAIN/aarch64-linux-android32-clang" \
 CXX="$TOOLCHAIN/aarch64-linux-android32-clang++" \
-go build -buildmode=c-shared -ldflags="-s -w" -o "$OUT_ARM64/libmangust_tesla.so" .
+go build -buildmode=c-shared -ldflags="-s -w -checklinkname=0" -o "$OUT_ARM64/libmangust_tesla.so" .
 
 rm -f "$OUT_ARM64/libmangust_tesla.h"
 ls -lh "$OUT_ARM64/libmangust_tesla.so"

@@ -340,11 +340,12 @@ class UnifiedStreamServer(
     class ClientSession(
         private val socket: Socket,
         private val output: OutputStream,
-    ) {
+    ) : StreamClient {
+        override val id: String = "ws-" + Integer.toHexString(System.identityHashCode(this))
         private val sendExec = Executors.newSingleThreadExecutor()
         @Volatile private var closed = false
 
-        fun sendBinary(payload: ByteArray) {
+        override fun sendBinary(payload: ByteArray) {
             val len = payload.size
             val headerSize = if (len < 126) 2 else if (len < 65536) 4 else 10
             val frame = ByteArray(headerSize + len)

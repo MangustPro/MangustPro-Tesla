@@ -4,10 +4,12 @@
  * then populates the Home Screen & Library with the user's REAL installed Android apps & icons.
  */
 
+import QRCode from 'qrcode';
 import {
   resizePacket, touchDownPacket, touchUpPacket, touchMovePacket,
   androidKeyPacket, mapDomKeyToAndroid, textCommitPacket, locationPacket, controlJsonPacket,
 } from './player/protocol.js';
+import { DirectRtcLink } from './player/direct-rtc.js';
 import { MangustAudio } from './player/audio.js';
 import { MangustTransport } from './player/transport.js';
 import { EngineSoundSynth } from './tools/engine-synth.js';
@@ -28,6 +30,8 @@ const defaultState = {
   pairs: [],
   localUrl: '',
   cloudUrl: 'http://127.0.0.1:8787',
+  pairSecret: '',
+  pairedDevice: '',
   wallTheme: 'aurora',
   wallpaper: '',
   teslaPin: '0000',
@@ -71,6 +75,7 @@ const runtime = {
   inStreamView: false,
   editHome: false,
   currentPage: 0,
+  statusText: 'Очікування підключення…',
   fps: 0,
   videoWidth: 1280,
   videoHeight: 720,
@@ -123,14 +128,19 @@ function initVideoWorker() {
 
 const transport = new MangustTransport({
   onStatus(state, text) {
+    runtime.statusText = text;
     $('localStatus').textContent = text;
-    $('statusWifiLabel').textContent = state === 'online' ? 'Wi-Fi' : 'Не підключено';
+    $('statusWifiLabel').textContent = state === 'online' ? (text.includes('P2P') ? 'P2P' : 'Wi-Fi') : 'Очікування';
+    const quickSt = document.getElementById('quickAutoStatus');
+    if (quickSt) quickSt.textContent = text;
+    if (saved.pairSecret && $('drawerPairStatus')) $('drawerPairStatus').textContent = text;
   },
   onOpen() {
     runtime.connected = true;
+    pairSession.link?.stopPairing();
     closeAppDrawer();
     sendResize();
-    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.2' });
+    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.3' });
     showToast('Підключено до вашого Android!');
     renderAll();
   },
@@ -450,33 +460,202 @@ function renderWidgets() {
   });
 }
 
+const pairSession = {
+  code: '',
+  status: 'Готово до підключення',
+  link: null,
+};
+
+function generateSixDigitCode() {
+  const n = crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000;
+  return String(n);
+}
+
+function formatCode(code) {
+  return code ? `${code.slice(0, 3)} ${code.slice(3, 6)}` : '------';
+}
+
+function buildPairUrl(code) {
+  const originBase = (location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/i.test(location.hostname))
+    ? `${location.origin}${location.pathname}`
+    : 'https://mangustpro.github.io/MangustPro-Tesla/';
+  return `${originBase}?pair=${code}`;
+}
+
+function renderQrToCanvas(canvas, text, size = 164) {
+  if (!canvas || !text) return;
+  QRCode.toCanvas(canvas, text, {
+    width: size,
+    margin: 1,
+    color: { dark: '#0b0e17', light: '#ffffff' },
+  }).catch(() => {});
+}
+
+function ensureZeroConfigPairing(forceNew = false) {
+  if (!forceNew && pairSession.code && pairSession.link) return;
+  pairSession.code = generateSixDigitCode();
+  pairSession.link?.stopPairing();
+  pairSession.link = new DirectRtcLink({});
+  pairSession.link.waitForPairing(pairSession.code, {
+    onStatus(text) {
+      pairSession.status = text;
+      const el1 = document.getElementById('quickPairStatus');
+      if (el1) el1.textContent = text;
+      const el2 = $('drawerPairStatus');
+      if (el2 && !saved.pairSecret) el2.textContent = text;
+    },
+    onPaired(pairSecret, deviceName) {
+      saved.pairSecret = pairSecret;
+      saved.pairedDevice = deviceName || 'Android';
+      const rememberEl = document.getElementById('quickRememberChk');
+      if (!rememberEl || rememberEl.checked) persist();
+      pairSession.code = '';
+      showToast(`Підключено: ${saved.pairedDevice}!`);
+      transport.connectDirectP2P(pairSecret);
+      closeAppDrawer();
+      renderAll();
+    },
+  });
+}
+
+function resetZeroConfigPairing() {
+  transport.disconnect();
+  saved.pairSecret = '';
+  saved.pairedDevice = '';
+  persist();
+  ensureZeroConfigPairing(true);
+  renderAll();
+}
+
+function mountMobilePairScreen(code) {
+  const clean = code.replace(/\D/g, '').slice(0, 6);
+  const deepLink = `mangustpro://pair?code=${clean}`;
+  const wrap = document.createElement('div');
+  wrap.className = 'mobile-pair-backdrop';
+  wrap.innerHTML = `
+    <div class="connect-hero-card" style="max-width:400px;text-align:center;align-items:center">
+      <strong style="font-size:20px">Підключення MangustPro</strong>
+      <p class="muted">Натисніть кнопку нижче на телефоні, щоб підтвердити вхід для цього екрана:</p>
+      <div class="pair-code-lg">${formatCode(clean)}</div>
+      <a href="${deepLink}" class="glass-btn accent" style="display:flex;align-items:center;justify-content:center;width:100%;text-decoration:none">
+        Відкрити в MangustPro та підключити
+      </a>
+      <p class="muted" style="font-size:12px">Якщо кнопка не відкрила додаток автоматично — відкрийте <b>MangustPro</b> вручну та введіть ці 6 цифр у полі «Підключити браузер».</p>
+    </div>`;
+  document.body.appendChild(wrap);
+}
+
+function renderConnectTab() {
+  const codeEl = $('drawerPairCode');
+  const statusEl = $('drawerPairStatus');
+  const unpairBtn = $('btnDrawerUnpair');
+  const qrCanvas = $('drawerQrCanvas');
+  if (!codeEl || !statusEl || !unpairBtn) return;
+
+  if (saved.pairSecret) {
+    codeEl.textContent = saved.pairedDevice || 'Підключено';
+    codeEl.style.fontSize = '18px';
+    codeEl.style.letterSpacing = 'normal';
+    unpairBtn.hidden = false;
+    statusEl.textContent = runtime.statusText || 'Браузер запам’ятовано — підключення автоматичне';
+    if (qrCanvas) renderQrToCanvas(qrCanvas, 'https://mangustpro.github.io/MangustPro-Tesla/', 132);
+  } else {
+    ensureZeroConfigPairing(false);
+    codeEl.textContent = formatCode(pairSession.code);
+    codeEl.style.fontSize = '28px';
+    codeEl.style.letterSpacing = '0.18em';
+    unpairBtn.hidden = true;
+    statusEl.textContent = pairSession.status;
+    renderQrToCanvas(qrCanvas, buildPairUrl(pairSession.code), 144);
+  }
+}
+
 function renderHome() {
   const grid = $('homeGrid');
 
-  // If NOT connected yet, NEVER show fake placeholder apps — show a clean frosted Connect prompt!
+  // If NOT connected yet, NEVER show fake placeholder apps — show a clean frosted Catsla-style Connect card!
   if (!runtime.connected) {
     $('pageDots').innerHTML = '';
     grid.style.display = 'flex';
     const prefillHost = extractHost(saved.localUrl) || '';
     const isHttpsSite = location.protocol === 'https:';
-    grid.innerHTML = `
-      <div class="glass-card" style="max-width:460px;margin:24px auto;background:var(--glass);backdrop-filter:blur(28px)">
-        <h3 style="margin:0;font-size:20px">Підключіть ваш Android-телефон</h3>
-        <p class="muted">Тут відображатимуться <b>реальні встановлені застосунки з вашого телефона</b> та їхні іконки — жодних вигаданих списків.</p>
-        <label class="field">
-          <span>IP-адреса з екрана MangustPro (наприклад, 192.168.1.104)</span>
-          <input type="text" id="quickPhoneIp" value="${prefillHost}" placeholder="192.168.1.104" />
-        </label>
-        <div class="row-actions">
-          <button type="button" id="quickConnectBtn" class="glass-btn accent">${isHttpsSite ? 'Відкрити плеєр на телефоні (:8080)' : 'Підключитися'}</button>
-          ${isHttpsSite ? '<button type="button" id="quickWssBtn" class="glass-btn">Підключити по WSS (:8443)</button><button type="button" id="quickTrustBtn" class="glass-btn">Довірити TLS (:8443)</button>' : ''}
-        </div>
-        <p class="muted" style="font-size:12px">${isHttpsSite ? 'Рекомендуємо натиснути «Відкрити плеєр на телефоні (:8080)» — працює миттєво без помилок сертифіката.' : 'Переконайтесь, що трансляція в MangustPro на телефоні запущена.'}</p>
-      </div>`;
+
+    if (saved.pairSecret) {
+      grid.innerHTML = `
+        <div class="connect-hero-card">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="pulse-dot"></span>
+            <h3 style="margin:0;font-size:20px">Підключення до вашого Android…</h3>
+          </div>
+          <p class="muted">${saved.pairedDevice ? `Збережений пристрій: <b>${saved.pairedDevice}</b>. ` : ''}Переконайтеся, що в додатку <b>MangustPro</b> на телефоні натиснуто <b>«▶ Почати трансляцію»</b>.</p>
+          <p id="quickAutoStatus" class="status-note">${runtime.statusText}</p>
+          <div class="row-actions">
+            <button type="button" id="quickReconnectBtn" class="glass-btn accent">Повторити зараз</button>
+            <button type="button" id="quickUnpairBtn" class="glass-btn">Підключити інший телефон</button>
+          </div>
+          <details class="advanced-collapse">
+            <summary>Розширене: USB / Локальний IP (:8080)</summary>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+              <label class="field">
+                <span>IP телефона (наприклад 192.168.1.104 або 127.0.0.1)</span>
+                <input type="text" id="quickPhoneIp" value="${prefillHost}" placeholder="192.168.1.104" />
+              </label>
+              <div class="row-actions">
+                <button type="button" id="quickConnectBtn" class="glass-btn">${isHttpsSite ? 'Відкрити плеєр на телефоні (:8080)' : 'Підключитися локально'}</button>
+              </div>
+            </div>
+          </details>
+        </div>`;
+
+      grid.querySelector('#quickReconnectBtn').onclick = () => transport.connectDirectP2P(saved.pairSecret);
+      grid.querySelector('#quickUnpairBtn').onclick = () => resetZeroConfigPairing();
+    } else {
+      ensureZeroConfigPairing(false);
+      const code = pairSession.code;
+      grid.innerHTML = `
+        <div class="connect-hero-card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <h3 style="margin:0;font-size:20px">Підключіть ваш Android-телефон</h3>
+            <span class="pill" style="background:rgba(255,94,43,.18);color:#ffb49e;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600">Без IP та паролів</span>
+          </div>
+          <div class="qr-pair-row">
+            <div class="qr-frame"><canvas id="quickQrCanvas" width="164" height="164"></canvas></div>
+            <div style="flex:1;min-width:210px;display:flex;flex-direction:column;gap:10px">
+              <span class="muted" style="font-size:12px">6-значний код для додатка MangustPro:</span>
+              <div style="display:flex;align-items:center;gap:12px">
+                <strong class="pair-code-lg">${formatCode(code)}</strong>
+                <button type="button" id="quickNewCodeBtn" class="glass-btn" style="height:36px;padding:0 12px;font-size:12px" title="Згенерувати новий код">↻ Новий</button>
+              </div>
+              <p class="muted" style="font-size:13px">1. Натисніть <b>«▶ Почати трансляцію»</b> в MangustPro.<br/>2. Відскануйте QR камерою або введіть 6 цифр у додатку.</p>
+              <label class="check-row"><input type="checkbox" id="quickRememberChk" checked /><span>Запам’ятати цей браузер</span></label>
+            </div>
+          </div>
+          <p id="quickPairStatus" class="status-note">${pairSession.status}</p>
+          <details class="advanced-collapse">
+            <summary>Розширене: USB / Локальний IP (:8080)</summary>
+            <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+              <label class="field">
+                <span>IP телефона (наприклад 192.168.1.104 або 127.0.0.1 по USB)</span>
+                <input type="text" id="quickPhoneIp" value="${prefillHost}" placeholder="192.168.1.104" />
+              </label>
+              <div class="row-actions">
+                <button type="button" id="quickConnectBtn" class="glass-btn">${isHttpsSite ? 'Відкрити напряму (:8080)' : 'Підключитися'}</button>
+              </div>
+            </div>
+          </details>
+        </div>`;
+
+      renderQrToCanvas(grid.querySelector('#quickQrCanvas'), buildPairUrl(code), 164);
+      grid.querySelector('#quickNewCodeBtn').onclick = () => {
+        ensureZeroConfigPairing(true);
+        renderHome();
+        renderConnectTab();
+      };
+    }
 
     const ipInp = grid.querySelector('#quickPhoneIp');
-    grid.querySelector('#quickConnectBtn').onclick = () => {
-      const host = extractHost(ipInp.value);
+    grid.querySelector('#quickConnectBtn')?.addEventListener('click', () => {
+      const host = extractHost(ipInp?.value || '');
       if (!host) return showToast('Введіть IP телефона');
       saved.localUrl = `ws://${host}:8080/stream`; persist();
       if (isHttpsSite) {
@@ -486,19 +665,6 @@ function renderHome() {
         $('inputLocalUrl').value = wsUrl;
         transport.connectLocal(wsUrl);
       }
-    };
-    grid.querySelector('#quickWssBtn')?.addEventListener('click', () => {
-      const host = extractHost(ipInp.value);
-      if (!host) return showToast('Введіть IP телефона');
-      const wsUrl = `wss://${host}:8443/stream`;
-      $('inputLocalUrl').value = wsUrl;
-      saved.localUrl = wsUrl; persist();
-      transport.connectLocal(wsUrl);
-    });
-    grid.querySelector('#quickTrustBtn')?.addEventListener('click', () => {
-      const host = extractHost(ipInp.value);
-      if (!host) return showToast('Введіть IP телефона');
-      window.open(`https://${host}:8443/`, '_blank');
     });
     return;
   }
@@ -849,7 +1015,7 @@ async function startCloudPairing() {
     const res = await fetch(`${baseUrl}/api/pair/create`, { method: 'POST' });
     const data = await res.json();
     $('cloudPairCode').textContent = data.code || '------';
-    drawPseudoQr($('cloudQrCanvas'), `${baseUrl}/cloud?code=${data.code}`);
+    renderQrToCanvas($('cloudQrCanvas'), `${baseUrl}/cloud?code=${data.code}`, 132);
     showToast('Код створено — підтвердіть вхід з телефона');
     for (let i = 0; i < 60; i++) {
       await new Promise((r) => setTimeout(r, 2000));
@@ -862,26 +1028,6 @@ async function startCloudPairing() {
       }
     }
   } catch { showToast('Cloud-сервер недоступний'); }
-}
-
-function drawPseudoQr(canvas, text) {
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#090b10';
-  const n = 21, cell = Math.floor(canvas.width / n);
-  let hash = 2166136261;
-  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
-  const finder = (gx, gy) => {
-    ctx.fillRect(gx * cell, gy * cell, 7 * cell, 7 * cell);
-    ctx.fillStyle = '#fff'; ctx.fillRect((gx + 1) * cell, (gy + 1) * cell, 5 * cell, 5 * cell);
-    ctx.fillStyle = '#090b10'; ctx.fillRect((gx + 2) * cell, (gy + 2) * cell, 3 * cell, 3 * cell);
-  };
-  finder(0, 0); finder(n - 7, 0); finder(0, n - 7);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    if ((x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9)) continue;
-    hash = Math.imul(hash ^ (x * 31 + y * 17), 16777619);
-    if (hash & 1) ctx.fillRect(x * cell, y * cell, cell, cell);
-  }
 }
 
 function normalizeLocalWs(raw) {
@@ -906,6 +1052,7 @@ function renderAll() {
   applyWallpaper();
   renderWidgets();
   renderHome();
+  renderConnectTab();
   renderApps($('appSearch')?.value || '');
   renderTasks();
   renderNotifications();
@@ -970,6 +1117,12 @@ function bindUi() {
   };
   $('btnAutoDiscover').onclick = () => transport.autoDiscover();
   $('btnStartCloudPair').onclick = startCloudPairing;
+  $('btnDrawerNewCode').onclick = () => {
+    ensureZeroConfigPairing(true);
+    renderHome();
+    renderConnectTab();
+  };
+  $('btnDrawerUnpair').onclick = () => resetZeroConfigPairing();
 
   document.querySelectorAll('.wall-swatch').forEach((btn) => {
     btn.onclick = () => {
@@ -1047,38 +1200,51 @@ function bindUi() {
   window.addEventListener('resize', () => { if (runtime.connected) sendResize(); });
 }
 
-widgets.onUpdate = renderWidgets;
-initVideoWorker();
-setupCanvasInput();
-setupSplitDivider();
-bindUi();
-renderAll();
-widgets.refreshExternal();
-startBrowserGps();
-setInterval(renderWidgets, 30_000);
+// Auto-connect priority: Mobile ?pair= -> ?phone=IP -> Same-origin APK (:8080/:8443) -> Zero-Config P2P -> QR/6-digit Pairing
+const urlParams = new URLSearchParams(location.search);
+const mobilePairCode = urlParams.get('pair');
+const phoneParam = urlParams.get('phone');
 
-mountLaptopTester({
-  onResize: () => { if (runtime.connected) sendResize(); },
-  onConnectLocal: (url) => { $('inputLocalUrl').value = url; transport.connectLocal(url); },
-  onSimulatedDrive: ({ speedKmh, gear }) => {
-    runtime.vehicle.gear = gear;
-    runtime.trip.currentSpeed = speedKmh;
-    runtime.trip.source = 'Симулятор ноутбука';
-    engineSynth.setSpeed(speedKmh);
-    renderTripPanel(); renderVehiclePanel(); renderWidgets();
-  },
-  onSimulatedTick: (kmh) => addTripStep(kmh / 3600, 1, kmh),
-});
+if (mobilePairCode && /^\d{6}$/.test(mobilePairCode.replace(/\D/g, ''))) {
+  mountMobilePairScreen(mobilePairCode);
+} else {
+  widgets.onUpdate = renderWidgets;
+  initVideoWorker();
+  setupCanvasInput();
+  setupSplitDivider();
+  bindUi();
 
-// Auto-connect if served directly from the Android phone (port 8080/8443) or ?phone=IP query param!
-const phoneParam = new URLSearchParams(location.search).get('phone');
-if (phoneParam) {
-  const wsUrl = normalizeLocalWs(phoneParam);
-  saved.localUrl = wsUrl; persist();
-  transport.connectLocal(wsUrl);
-} else if (location.port === '8080' || location.port === '8443') {
-  const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  transport.connectLocal(`${wsProto}//${location.host}/stream`);
-} else if (saved.localUrl) {
-  transport.connectLocal(saved.localUrl);
+  if (phoneParam) {
+    const wsUrl = normalizeLocalWs(phoneParam);
+    saved.localUrl = wsUrl; persist();
+    renderAll();
+    transport.connectLocal(wsUrl);
+  } else if (location.port === '8080' || location.port === '8443') {
+    const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    renderAll();
+    transport.connectLocal(`${wsProto}//${location.host}/stream`);
+  } else if (saved.pairSecret) {
+    renderAll();
+    transport.connectDirectP2P(saved.pairSecret);
+  } else {
+    ensureZeroConfigPairing(false);
+    renderAll();
+  }
+
+  widgets.refreshExternal();
+  startBrowserGps();
+  setInterval(renderWidgets, 30_000);
+
+  mountLaptopTester({
+    onResize: () => { if (runtime.connected) sendResize(); },
+    onConnectLocal: (url) => { $('inputLocalUrl').value = url; transport.connectLocal(url); },
+    onSimulatedDrive: ({ speedKmh, gear }) => {
+      runtime.vehicle.gear = gear;
+      runtime.trip.currentSpeed = speedKmh;
+      runtime.trip.source = 'Симулятор ноутбука';
+      engineSynth.setSpeed(speedKmh);
+      renderTripPanel(); renderVehiclePanel(); renderWidgets();
+    },
+    onSimulatedTick: (kmh) => addTripStep(kmh / 3600, 1, kmh),
+  });
 }

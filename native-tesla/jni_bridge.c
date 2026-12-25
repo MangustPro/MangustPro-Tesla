@@ -11,9 +11,19 @@ extern char* GoExecuteCommand(char* action);
 extern char* GoReadTelemetry();
 extern void GoCloseSession();
 
+extern char* GoRtcHandleOffer(char* peerId, char* offerSdp, char* localIps);
+extern int GoRtcSendBinary(char* peerId, void* data, int len);
+extern void GoRtcClosePeer(char* peerId);
+extern void GoRtcCloseAll();
+
 static JavaVM *g_jvm = NULL;
 static jobject g_cb_global = NULL;
 static jmethodID g_on_tx_method = NULL;
+
+static jobject g_rtc_cb_global = NULL;
+static jmethodID g_rtc_on_open_method = NULL;
+static jmethodID g_rtc_on_message_method = NULL;
+static jmethodID g_rtc_on_close_method = NULL;
 
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     (void)reserved;
@@ -133,4 +143,131 @@ Java_pro_mangust_tesla_tesla_TeslaBleNative_nativeCloseSession(JNIEnv *env, jcla
     (void)clazz;
     GoCloseSession();
     mangust_clear_tx_callback(env);
+}
+
+void mangust_set_rtc_callback(JNIEnv *env, jobject cb) {
+    if (g_rtc_cb_global != NULL) {
+        (*env)->DeleteGlobalRef(env, g_rtc_cb_global);
+        g_rtc_cb_global = NULL;
+    }
+    g_rtc_on_open_method = NULL;
+    g_rtc_on_message_method = NULL;
+    g_rtc_on_close_method = NULL;
+
+    if (cb != NULL) {
+        g_rtc_cb_global = (*env)->NewGlobalRef(env, cb);
+        jclass cls = (*env)->GetObjectClass(env, cb);
+        g_rtc_on_open_method = (*env)->GetMethodID(env, cls, "onRtcOpen", "(Ljava/lang/String;)V");
+        g_rtc_on_message_method = (*env)->GetMethodID(env, cls, "onRtcMessage", "(Ljava/lang/String;[B)V");
+        g_rtc_on_close_method = (*env)->GetMethodID(env, cls, "onRtcClose", "(Ljava/lang/String;)V");
+        (*env)->DeleteLocalRef(env, cls);
+    }
+}
+
+static JNIEnv* attach_jni_env(int *attached) {
+    *attached = 0;
+    if (g_jvm == NULL) return NULL;
+    JNIEnv *env = NULL;
+    if ((*g_jvm)->GetEnv(g_jvm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) {
+        if ((*g_jvm)->AttachCurrentThread(g_jvm, &env, NULL) != JNI_OK) return NULL;
+        *attached = 1;
+    }
+    return env;
+}
+
+void mangust_rtc_on_open(const char *peerId) {
+    if (g_rtc_cb_global == NULL || g_rtc_on_open_method == NULL || peerId == NULL) return;
+    int attached = 0;
+    JNIEnv *env = attach_jni_env(&attached);
+    if (env == NULL) return;
+    jstring jPeer = (*env)->NewStringUTF(env, peerId);
+    if (jPeer != NULL) {
+        (*env)->CallVoidMethod(env, g_rtc_cb_global, g_rtc_on_open_method, jPeer);
+        (*env)->DeleteLocalRef(env, jPeer);
+    }
+    if (attached) (*g_jvm)->DetachCurrentThread(g_jvm);
+}
+
+void mangust_rtc_on_message(const char *peerId, const uint8_t *data, int len) {
+    if (g_rtc_cb_global == NULL || g_rtc_on_message_method == NULL || peerId == NULL || data == NULL || len <= 0) return;
+    int attached = 0;
+    JNIEnv *env = attach_jni_env(&attached);
+    if (env == NULL) return;
+    jstring jPeer = (*env)->NewStringUTF(env, peerId);
+    jbyteArray jArr = (*env)->NewByteArray(env, len);
+    if (jPeer != NULL && jArr != NULL) {
+        (*env)->SetByteArrayRegion(env, jArr, 0, len, (const jbyte *)data);
+        (*env)->CallVoidMethod(env, g_rtc_cb_global, g_rtc_on_message_method, jPeer, jArr);
+    }
+    if (jArr != NULL) (*env)->DeleteLocalRef(env, jArr);
+    if (jPeer != NULL) (*env)->DeleteLocalRef(env, jPeer);
+    if (attached) (*g_jvm)->DetachCurrentThread(g_jvm);
+}
+
+void mangust_rtc_on_close(const char *peerId) {
+    if (g_rtc_cb_global == NULL || g_rtc_on_close_method == NULL || peerId == NULL) return;
+    int attached = 0;
+    JNIEnv *env = attach_jni_env(&attached);
+    if (env == NULL) return;
+    jstring jPeer = (*env)->NewStringUTF(env, peerId);
+    if (jPeer != NULL) {
+        (*env)->CallVoidMethod(env, g_rtc_cb_global, g_rtc_on_close_method, jPeer);
+        (*env)->DeleteLocalRef(env, jPeer);
+    }
+    if (attached) (*g_jvm)->DetachCurrentThread(g_jvm);
+}
+
+JNIEXPORT void JNICALL
+Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeInit(JNIEnv *env, jclass clazz, jobject cb) {
+    (void)clazz;
+    mangust_set_rtc_callback(env, cb);
+}
+
+JNIEXPORT jstring JNICALL
+Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeHandleOffer(
+    JNIEnv *env, jclass clazz, jstring jPeerId, jstring jOfferSdp, jstring jLocalIps
+) {
+    (void)clazz;
+    const char *peerId = (*env)->GetStringUTFChars(env, jPeerId, NULL);
+    const char *offerSdp = (*env)->GetStringUTFChars(env, jOfferSdp, NULL);
+    const char *localIps = (*env)->GetStringUTFChars(env, jLocalIps, NULL);
+    char *res = GoRtcHandleOffer((char *)peerId, (char *)offerSdp, (char *)localIps);
+    (*env)->ReleaseStringUTFChars(env, jPeerId, peerId);
+    (*env)->ReleaseStringUTFChars(env, jOfferSdp, offerSdp);
+    (*env)->ReleaseStringUTFChars(env, jLocalIps, localIps);
+    return cstr_to_jstring(env, res);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeSendBinary(
+    JNIEnv *env, jclass clazz, jstring jPeerId, jbyteArray jData
+) {
+    (void)clazz;
+    if (jPeerId == NULL || jData == NULL) return JNI_FALSE;
+    const char *peerId = (*env)->GetStringUTFChars(env, jPeerId, NULL);
+    jsize len = (*env)->GetArrayLength(env, jData);
+    jbyte *ptr = (*env)->GetByteArrayElements(env, jData, NULL);
+    int ok = 0;
+    if (ptr != NULL) {
+        ok = GoRtcSendBinary((char *)peerId, (void *)ptr, (int)len);
+        (*env)->ReleaseByteArrayElements(env, jData, ptr, JNI_ABORT);
+    }
+    (*env)->ReleaseStringUTFChars(env, jPeerId, peerId);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeClosePeer(JNIEnv *env, jclass clazz, jstring jPeerId) {
+    (void)clazz;
+    if (jPeerId == NULL) return;
+    const char *peerId = (*env)->GetStringUTFChars(env, jPeerId, NULL);
+    GoRtcClosePeer((char *)peerId);
+    (*env)->ReleaseStringUTFChars(env, jPeerId, peerId);
+}
+
+JNIEXPORT void JNICALL
+Java_pro_mangust_tesla_stream_NativeRtcBridge_nativeCloseAll(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    GoRtcCloseAll();
 }
