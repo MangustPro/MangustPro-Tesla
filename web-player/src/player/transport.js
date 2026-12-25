@@ -14,6 +14,7 @@ export class MangustTransport {
   #mode = 'disconnected';
   #url = '';
   #reconnectTimer = null;
+  #explicitClose = false;
 
   constructor(callbacks) {
     this.cb = callbacks;
@@ -30,6 +31,7 @@ export class MangustTransport {
 
   connectLocal(url) {
     this.disconnect();
+    this.#explicitClose = false;
     this.#url = url;
     this.#mode = 'local';
     this.cb.onStatus?.('connecting', `Підключення до ${url}…`);
@@ -40,6 +42,7 @@ export class MangustTransport {
       this.#ws = ws;
 
       ws.onopen = () => {
+        clearTimeout(this.#reconnectTimer);
         this.cb.onStatus?.('online', `Локально · ${url}`);
         this.sendBinary(processorPacket());
         this.cb.onOpen?.();
@@ -64,7 +67,14 @@ export class MangustTransport {
         if (this.#ws === ws) {
           this.#ws = null;
           this.cb.onClose?.();
-          this.cb.onStatus?.('offline', 'З’єднання перервано');
+          this.cb.onStatus?.('offline', 'З’єднання перервано — перепідключення…');
+          if (!this.#explicitClose && this.#mode === 'local' && this.#url) {
+            clearTimeout(this.#reconnectTimer);
+            const target = this.#url;
+            this.#reconnectTimer = setTimeout(() => {
+              if (!this.#explicitClose) this.connectLocal(target);
+            }, 3000);
+          }
         }
       };
     } catch (err) {
@@ -189,6 +199,7 @@ export class MangustTransport {
   }
 
   disconnect() {
+    this.#explicitClose = true;
     clearTimeout(this.#reconnectTimer);
     if (this.#dc) { try { this.#dc.close(); } catch {} this.#dc = null; }
     if (this.#pc) { try { this.#pc.close(); } catch {} this.#pc = null; }
