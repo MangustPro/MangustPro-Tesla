@@ -36,7 +36,10 @@ class AdbPairingClient(private val identity: AdbIdentity) {
         private const val EXPORT_LABEL = "adb-label\u0000"
     }
 
+    @Volatile var lastError: String = ""; private set
+
     fun pair(host: String, port: Int, pairingCode: String): Boolean {
+        lastError = ""
         return try {
             val sslCtx = createConscryptSslContext()
             val socket = sslCtx.socketFactory.createSocket() as SSLSocket
@@ -85,7 +88,8 @@ class AdbPairingClient(private val identity: AdbIdentity) {
             DiagnosticsLog.log("AdbPairing", "Wireless ADB pairing SUCCEEDED on $host:$port!")
             true
         } catch (e: Exception) {
-            DiagnosticsLog.log("AdbPairing", "Pairing failed on $host:$port: ${e.message}")
+            lastError = "${e.javaClass.simpleName}: ${e.message}"
+            DiagnosticsLog.log("AdbPairing", "Pairing failed on $host:$port: $lastError")
             false
         }
     }
