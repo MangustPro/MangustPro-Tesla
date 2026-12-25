@@ -134,14 +134,16 @@
         <div id="dpanelConnect" class="drawer-panel" hidden>
           <div class="connect-grid">
             <article class="glass-card">
-              <h3>Локальне підключення (Android Hotspot / USB)</h3>
-              <p class="muted">Підключіть Tesla до точки доступу телефона (або телефон до ноутбука по USB) і натисніть «Підключитися».</p>
+              <h3>Локальне підключення (Android Hotspot / Wi-Fi / USB)</h3>
+              <p class="muted">Введіть IP телефона (наприклад <code>192.168.1.104</code> або <code>192.168.43.1</code>). З HTTPS-сайту використовуйте захищений <b>WSS (8443)</b> або відкрийте плеєр напряму з телефона по HTTP (8080).</p>
               <label class="field">
-                <span>Адреса WebSocket телефона</span>
-                <input type="text" id="inputLocalUrl" placeholder="ws://192.168.43.1:8080/stream" />
+                <span>IP або WebSocket адреса телефона</span>
+                <input type="text" id="inputLocalUrl" placeholder="192.168.1.104 або wss://192.168.1.104:8443/stream" />
               </label>
               <div class="row-actions">
                 <button type="button" id="btnConnectLocal" class="glass-btn accent">Підключитися</button>
+                <button type="button" id="btnTrustCert" class="glass-btn">Довірити TLS (:8443)</button>
+                <button type="button" id="btnOpenDirectHttp" class="glass-btn">Відкрити напряму (:8080)</button>
                 <button type="button" id="btnAutoDiscover" class="glass-btn">Автопошук</button>
               </div>
               <p id="localStatus" class="status-note"></p>
