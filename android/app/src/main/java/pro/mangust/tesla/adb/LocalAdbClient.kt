@@ -15,7 +15,9 @@ class LocalAdbClient(private val context: Context) {
     private val pairingClient = AdbPairingClient(identity)
     private val adbProto = AdbProtocol(identity)
 
+    @Volatile var connectHost: String = "127.0.0.1"; private set
     @Volatile var connectPort: Int = -1; private set
+    @Volatile var pairingHost: String = "127.0.0.1"; private set
     @Volatile var pairingPort: Int = -1; private set
     @Volatile var adbAuthorized: Boolean = false; private set
 
@@ -24,33 +26,41 @@ class LocalAdbClient(private val context: Context) {
 
     fun startDiscovery(onUpdate: () -> Unit) {
         stopDiscovery()
-        connectListener = discover("_adb-tls-connect._tcp") { port ->
+        connectListener = discover("_adb-tls-connect._tcp") { host, port ->
+            connectHost = host
             connectPort = port
-            DiagnosticsLog.log("LocalAdb", "Discovered ADB connect port: $port")
+            DiagnosticsLog.log("LocalAdb", "Discovered ADB connect endpoint: $host:$port")
             onUpdate()
         }
-        pairingListener = discover("_adb-tls-pairing._tcp") { port ->
+        pairingListener = discover("_adb-tls-pairing._tcp") { host, port ->
+            pairingHost = host
             pairingPort = port
-            DiagnosticsLog.log("LocalAdb", "Discovered ADB pairing port: $port")
+            DiagnosticsLog.log("LocalAdb", "Discovered ADB pairing endpoint: $host:$port")
             onUpdate()
         }
     }
 
-    private fun discover(serviceType: String, onPort: (Int) -> Unit): NsdManager.DiscoveryListener {
+    private fun discover(serviceType: String, onResolved: (String, Int) -> Unit): NsdManager.DiscoveryListener {
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) {}
             override fun onServiceFound(service: NsdServiceInfo) {
                 @Suppress("DEPRECATION")
                 nsd.resolveService(service, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(info: NsdServiceInfo, code: Int) {}
+                    override fun onResolveFailed(info: NsdServiceInfo, code: Int) {
+                        DiagnosticsLog.log("LocalAdb", "Resolve failed for $serviceType code=$code")
+                    }
+
                     override fun onServiceResolved(info: NsdServiceInfo) {
-                        if (info.port > 0) onPort(info.port)
+                        val host = info.host?.hostAddress?.takeIf { it.isNotBlank() } ?: "127.0.0.1"
+                        if (info.port > 0) onResolved(host, info.port)
                     }
                 })
             }
             override fun onServiceLost(service: NsdServiceInfo) {}
             override fun onDiscoveryStopped(serviceType: String) {}
-            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                DiagnosticsLog.log("LocalAdb", "Discovery start failed for $serviceType code=$errorCode")
+            }
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
         }
         try {
@@ -65,11 +75,21 @@ class LocalAdbClient(private val context: Context) {
     fun pairWithCode(code: String): Boolean {
         val port = pairingPort
         if (port <= 0) {
-            DiagnosticsLog.log("LocalAdb", "No pairing port discovered yet")
+            DiagnosticsLog.log("LocalAdb", "No pairing port discovered yet — open 'Pair device with pairing code' in Developer Options")
             return false
         }
-        val ok = pairingClient.pair("127.0.0.1", port, code)
-        if (ok && connectPort > 0) {
+        val hosts = listOf(pairingHost, "127.0.0.1").distinct()
+        var ok = false
+        for (h in hosts) {
+            DiagnosticsLog.log("LocalAdb", "Attempting SPAKE2 pairing on $h:$port")
+            if (pairingClient.pair(h, port, code)) {
+                ok = true
+                break
+            }
+        }
+        if (!ok) {
+            DiagnosticsLog.log("LocalAdb", "SPAKE2 pairing failed across hosts=$hosts port=$port")
+        } else if (connectPort > 0) {
             ensureConnected()
         }
         return ok
@@ -82,10 +102,20 @@ class LocalAdbClient(private val context: Context) {
             return true
         }
         val port = connectPort
-        if (port <= 0) return false
-        val ok = adbProto.connect("127.0.0.1", port)
-        adbAuthorized = ok
-        return ok
+        if (port <= 0) {
+            DiagnosticsLog.log("LocalAdb", "No ADB connect port discovered yet")
+            return false
+        }
+        val hosts = listOf(connectHost, "127.0.0.1").distinct()
+        for (h in hosts) {
+            if (adbProto.connect(h, port)) {
+                adbAuthorized = true
+                return true
+            }
+        }
+        DiagnosticsLog.log("LocalAdb", "ADB TLS connect failed on hosts=$hosts port=$port")
+        adbAuthorized = false
+        return false
     }
 
     fun execPrivilegedShell(command: String): String {
