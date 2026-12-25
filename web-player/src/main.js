@@ -225,8 +225,19 @@ function handleServerJson(msg) {
         const dlg = $('modalDialog');
         if (dlg?.open && dlg.querySelector('#adbQrCanvas')) {
           dlg.close();
-          showToast('Віртуальний дисплей готовий! Натисніть будь-який застосунок.');
+          showToast('Віртуальний дисплей готовий!');
         }
+        sendResize();
+        if (runtime.pendingLaunchAfterVideo) {
+          sendControl({ cmd: 'request_keyframe' });
+        }
+      } else if (msg.error) {
+        const st = document.getElementById('adbQrStatus');
+        if (st) {
+          st.textContent = msg.error;
+          st.style.color = '#fca5a5';
+        }
+        showToast(msg.error);
       }
       renderHome();
       break;
@@ -469,9 +480,12 @@ function showShellRequiredModal(message) {
   showToast('Потрібне 1-разове спарення ADB');
   const dlg = $('modalDialog');
   if (!dlg) return;
+  const cleanMsg = (message && !/натисніть «Спарити»/i.test(message))
+    ? message
+    : 'Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:';
   dlg.innerHTML = `
     <h3 style="margin:0 0 8px">Одноразове налаштування віртуального дисплея</h3>
-    <p class="muted" style="margin-bottom:12px;font-size:13px">${message || 'Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:'}</p>
+    <p class="muted" style="margin-bottom:12px;font-size:13px">${cleanMsg}</p>
     <div class="qr-pair-row" style="align-items:center;margin-bottom:10px">
       <div class="qr-frame"><canvas id="adbQrCanvas" width="172" height="172"></canvas></div>
       <ol class="muted" style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;flex:1;min-width:210px">

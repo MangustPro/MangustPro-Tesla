@@ -65,6 +65,7 @@ class LocalAdbClient(context: Context) {
     val pairingPort: Int get() = sharedPairingPort
     @Volatile var adbAuthorized: Boolean = false; private set
     @Volatile var lastPairError: String = ""; private set
+    @Volatile var lastSpawnError: String = ""; private set
 
     @Volatile private var expectedQrService: String = ""
     @Volatile private var expectedQrPassword: String = ""
@@ -107,7 +108,7 @@ class LocalAdbClient(context: Context) {
                     thread(name = "MangustAdbQrPair", isDaemon = true) {
                         val (ok, msg) = pairManual(host, port, wantPwd)
                         cb?.invoke(ok, msg)
-                        onUpdate()
+                        if (cb == null) onUpdate()
                     }
                     return@discover
                 }
@@ -267,21 +268,26 @@ class LocalAdbClient(context: Context) {
     }
 
     fun spawnShellDisplayProcess(
-        socketName: String,
+        tcpPort: Int,
+        token: String,
         width: Int,
         height: Int,
         dpi: Int,
         hevc: Boolean,
         bitrateMbps: Int,
     ): Boolean {
-        if (!ensureConnected()) return false
+        lastSpawnError = ""
+        if (!ensureConnected()) {
+            lastSpawnError = "Не вдалося підключитися до Wireless ADB (перевірте, що «Бездротове налагодження» увімкнено)"
+            return false
+        }
         try { activeShellStream?.close() } catch (_: Exception) {}
         activeShellStream = null
 
-        val apkPath = appContext.applicationInfo.sourceDir
-        val cmd = "CLASSPATH='$apkPath' app_process / pro.mangust.tesla.shell.ShellDisplayMain " +
-            "$socketName $width $height $dpi ${if (hevc) 1 else 0} $bitrateMbps"
-        DiagnosticsLog.log("LocalAdb", "Spawning privileged ShellDisplayMain via libadb on UID 2000")
+        val apkPath = appContext.applicationInfo.sourceDir.replace("'", "'\"'\"'")
+        val cmd = "CLASSPATH='$apkPath' exec app_process / pro.mangust.tesla.shell.ShellDisplayMain " +
+            "$tcpPort $token $width $height $dpi ${if (hevc) 1 else 0} $bitrateMbps 2>&1"
+        DiagnosticsLog.log("LocalAdb", "Spawning privileged ShellDisplayMain via libadb on UID 2000 (127.0.0.1:$tcpPort)")
         return try {
             val stream = adbManager.openStream("shell:$cmd")
             activeShellStream = stream
@@ -296,7 +302,8 @@ class LocalAdbClient(context: Context) {
             }
             true
         } catch (e: Exception) {
-            DiagnosticsLog.log("LocalAdb", "Spawn shell failed: ${e.message}")
+            lastSpawnError = "ADB shell spawn error: ${e.message}"
+            DiagnosticsLog.log("LocalAdb", lastSpawnError)
             false
         }
     }

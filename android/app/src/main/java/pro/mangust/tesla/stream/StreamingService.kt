@@ -34,6 +34,7 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Core Foreground Service for MangustPro — 100% Independent Virtual Display (ZERO phone screen mirroring!).
@@ -66,6 +67,8 @@ class StreamingService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastClientDisconnectAt = 0L
+    private val shellStarting = AtomicBoolean(false)
+    @Volatile private var pendingShellPacket: ByteArray? = null
 
     private val statusTicker = object : Runnable {
         override fun run() {
@@ -116,9 +119,22 @@ class StreamingService : Service() {
             onBinaryMessage = { client, bytes -> handleClientPacket(client, bytes) }
         )
 
-        shellClient = ShellDisplayClient(adbClient, settings) { pktFromShell ->
-            broadcastBinaryPacket(pktFromShell)
-        }
+        shellClient = ShellDisplayClient(
+            adbClient = adbClient,
+            settings = settings,
+            onPacketFromShell = { pktFromShell -> broadcastBinaryPacket(pktFromShell) },
+            onBridgeEnded = { reason ->
+                independentDisplayActive = false
+                if (isRunning) {
+                    statusMessage = reason.ifBlank { "Віртуальний дисплей зупинено — готовий до перезапуску" }
+                    sendJsonToClients(JSONObject().apply {
+                        put("type", "shell_ready")
+                        put("ok", false)
+                        put("displayId", 0)
+                    })
+                }
+            }
+        )
     }
 
     private fun totalClientCount(): Int = server.clientCount + directSignaling.clientCount
@@ -138,20 +154,34 @@ class StreamingService : Service() {
 
     fun retryShellDisplay() {
         if (!isRunning || shellClient.active) return
-        adbClient.startDiscovery {
-            startShellIfAdbReady()
+        if (adbClient.connectPort <= 0 && !adbClient.adbAuthorized) {
+            adbClient.startDiscovery {
+                startShellIfAdbReady()
+            }
         }
         startShellIfAdbReady()
     }
 
     private fun startShellIfAdbReady() {
-        if (!shellClient.active && isRunning && (adbClient.connectPort > 0 || adbClient.ensureConnected())) {
-            statusMessage = "Підключення до Wireless ADB (порт ${adbClient.connectPort})…"
-            shellClient.start(1280, 720) { ok ->
+        if (!isRunning || shellClient.active) return
+        if (!shellStarting.compareAndSet(false, true)) return
+        kotlin.concurrent.thread(name = "MangustShellStarter", isDaemon = true) {
+            if (!isRunning || shellClient.active) {
+                shellStarting.set(false)
+                return@thread
+            }
+            val connected = adbClient.ensureConnected()
+            if (!connected) {
+                shellStarting.set(false)
+                return@thread
+            }
+            statusMessage = "Запуск незалежного віртуального дисплея…"
+            shellClient.start(1280, 720) { ok, err ->
+                shellStarting.set(false)
                 independentDisplayActive = ok
                 if (ok) {
                     statusMessage = "Окремий віртуальний дисплей активний (телефон вільний!)"
-                    DiagnosticsLog.log("Streaming", "Independent VirtualDisplay active on shell UID 2000")
+                    DiagnosticsLog.log("Streaming", "Independent VirtualDisplay active on shell UID 2000 (displayId=${shellClient.displayId})")
                     updateNotification("Віртуальний дисплей активний · P2P + HTTP:${settings.serverPort}")
                     if (settings.autoHotspot) {
                         shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "start_hotspot")))
@@ -159,15 +189,23 @@ class StreamingService : Service() {
                     sendJsonToClients(JSONObject().apply {
                         put("type", "shell_ready")
                         put("ok", true)
-                        put("displayId", 1)
+                        put("displayId", shellClient.displayId.coerceAtLeast(1))
                     })
+                    val pending = pendingShellPacket
+                    pendingShellPacket = null
+                    if (pending != null) {
+                        shellClient.sendToShell(pending)
+                    } else {
+                        shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "request_keyframe")))
+                    }
                 } else {
-                    statusMessage = "Увімкніть «Бездротове налагодження» і виконайте спарення в майстрі"
-                    updateNotification("Потрібне спарення бездротового налагодження")
+                    statusMessage = err.ifBlank { "Потрібне спарення «Бездротового налагодження»" }
+                    updateNotification("Віртуальний дисплей не запущено")
                     sendJsonToClients(JSONObject().apply {
                         put("type", "shell_ready")
                         put("ok", false)
                         put("displayId", 0)
+                        put("error", err)
                     })
                 }
             }
@@ -288,15 +326,40 @@ class StreamingService : Service() {
                     })
                 }
             } else {
-                client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
-                    put("type", "shell_required")
-                    put("message", "У MangustPro на телефоні натисніть «Спарити» (ADB), увімкніть «Бездротове налагодження» → «Підключити за кодом» і введіть 6 цифр із екрана телефона у сповіщенні MangustPro.")
-                }))
+                // If ADB is already paired/connected, auto-start ShellDisplay and replay this launch!
+                pendingShellPacket = rawPacket
+                if (shellStarting.get()) {
+                    client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
+                        put("type", "adb_pair_result")
+                        put("ok", true)
+                        put("message", "Запуск віртуального дисплея…")
+                    }))
+                    return
+                }
+                kotlin.concurrent.thread(name = "MangustLaunchEnsureShell", isDaemon = true) {
+                    if (adbClient.adbAuthorized || adbClient.ensureConnected()) {
+                        client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
+                            put("type", "adb_pair_result")
+                            put("ok", true)
+                            put("message", "ADB активний — запускаю віртуальний дисплей…")
+                        }))
+                        startShellIfAdbReady()
+                    } else {
+                        pendingShellPacket = null
+                        val err = shellClient.lastError
+                        client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
+                            put("type", "shell_required")
+                            put("alreadyPaired", false)
+                            put("message", err.ifBlank { "Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:" })
+                        }))
+                    }
+                }
             }
             return
         }
 
         when (cmd) {
+            "retry_shell" -> retryShellDisplay()
             "expect_adb_qr" -> {
                 val svc = json.optString("service")
                 val pwd = json.optString("password")

@@ -1,13 +1,13 @@
 package pro.mangust.tesla.shell
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
-import android.net.LocalSocket
-import android.net.LocalSocketAddress
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
@@ -21,6 +21,8 @@ import org.json.JSONObject
 import pro.mangust.tesla.stream.Protocol
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.lang.reflect.InvocationTargetException
+import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
@@ -29,34 +31,33 @@ import kotlin.concurrent.thread
 /**
  * MangustPro Privileged Independent Virtual Display Server (UID 2000 / shell, ZERO root, ZERO screen mirroring!).
  *
- * Creates a TRUE secondary Android Virtual Display using DisplayManagerGlobal + VirtualDisplayConfig
- * attributed to `com.android.shell` (the exact scrcpy 3.x `--new-display` technique for Android 12L–15):
- * - Physical phone screen remains 100% FREE (use your phone normally or lock it!)
- * - Dedicated H.264 / H.265 hardware MediaCodec stream of ONLY the secondary virtual display
+ * Uses TCP loopback (`127.0.0.1`) IPC to StreamingService (100% SELinux-safe across Android 12L–16 / OxygenOS)
+ * and creates a TRUE secondary Android VirtualDisplay attributed to `com.android.shell`:
+ * - Physical phone screen stays 100% FREE
+ * - Hardware H.264 / H.265 MediaCodec stream of ONLY the secondary virtual display (with cached SPS/PPS replay)
  * - Direct multi-touch (4 pointers) & KeyEvent injection targeted strictly to `displayId`
  * - Native app launch (`--display <id>`), Split-Screen pair bounds resizing, and Task Manager
  */
 object ShellDisplayMain {
-    private const val VD_FLAG_PUBLIC = 1 shl 0
-    private const val VD_FLAG_OWN_CONTENT_ONLY = 1 shl 3
-    private const val VD_FLAG_SUPPORTS_TOUCH = 1 shl 6
-    private const val VD_FLAG_ROTATES_WITH_CONTENT = 1 shl 7
-    private const val VD_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8
-    private const val VD_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS = 1 shl 9
-    private const val VD_FLAG_TRUSTED = 1 shl 10
-    private const val VD_FLAG_OWN_DISPLAY_GROUP = 1 shl 11
-    private const val VD_FLAG_ALWAYS_UNLOCKED = 1 shl 12
+    // Verified Android 12L–16 com.android.shell VirtualDisplay flag ladders (no 0x0200 SHOULD_SHOW_SYSTEM_DECORATIONS!)
+    private const val FLAGS_API34 = 0x0000FDC9
+    private const val FLAGS_API33 = 0x00003DC9
+    private const val FLAGS_TRUSTED_BASIC = 0x000005C9
+    private const val FLAGS_MINIMAL = 0x000001C9
 
     @Volatile private var running = true
     private var virtualDisplay: VirtualDisplay? = null
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
+    @Volatile private var cachedShellContext: Context? = null
     @Volatile private var displayId: Int = -1
     @Volatile private var width: Int = 1280
     @Volatile private var height: Int = 720
     @Volatile private var dpi: Int = 200
     @Volatile private var useHevc: Boolean = false
     @Volatile private var bitrateMbps: Int = 8
+    @Volatile private var lastError: String = ""
+    @Volatile private var lastCodecConfigPacket: ByteArray? = null
 
     private var outStream: DataOutputStream? = null
     private val outLock = Any()
@@ -65,22 +66,37 @@ object ShellDisplayMain {
 
     @JvmStatic
     fun main(args: Array<String>) {
-        if (Looper.getMainLooper() == null) {
-            @Suppress("DEPRECATION")
-            Looper.prepareMainLooper()
+        // IMPORTANT: Use Looper.prepare() (NOT prepareMainLooper()) because ActivityThread.systemMain()
+        // prepares the main looper itself and throws IllegalStateException if it was already prepared!
+        if (Looper.myLooper() == null) {
+            try { Looper.prepare() } catch (_: Exception) {}
         }
-        val socketName = args.getOrNull(0) ?: "mangustpro_shell_display"
-        width = args.getOrNull(1)?.toIntOrNull() ?: 1280
-        height = args.getOrNull(2)?.toIntOrNull() ?: 720
-        dpi = args.getOrNull(3)?.toIntOrNull() ?: 200
-        useHevc = args.getOrNull(4) == "1"
-        bitrateMbps = args.getOrNull(5)?.toIntOrNull() ?: 8
 
+        val port = args.getOrNull(0)?.toIntOrNull() ?: 0
+        val token = args.getOrNull(1) ?: ""
+        width = args.getOrNull(2)?.toIntOrNull() ?: 1280
+        height = args.getOrNull(3)?.toIntOrNull() ?: 720
+        dpi = args.getOrNull(4)?.toIntOrNull() ?: 200
+        useHevc = args.getOrNull(5) == "1"
+        bitrateMbps = args.getOrNull(6)?.toIntOrNull() ?: 8
+
+        if (port <= 0) {
+            System.err.println("MangustShell: invalid TCP port arg")
+            return
+        }
+
+        var socket: Socket? = null
         try {
-            val socket = LocalSocket()
-            socket.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
-            val inp = DataInputStream(socket.inputStream)
-            outStream = DataOutputStream(socket.outputStream)
+            socket = Socket("127.0.0.1", port).apply {
+                tcpNoDelay = true
+            }
+            val inp = DataInputStream(socket.getInputStream())
+            val out = DataOutputStream(socket.getOutputStream())
+            outStream = out
+
+            // Authenticate loopback connection with per-session token
+            out.writeUTF(token)
+            out.flush()
 
             val ok = startIndependentDisplay()
             sendFrame(Protocol.encodeServerJson(JSONObject().apply {
@@ -89,9 +105,11 @@ object ShellDisplayMain {
                 put("displayId", displayId)
                 put("width", width)
                 put("height", height)
+                if (!ok) put("error", lastError.ifBlank { "Не вдалося створити віртуальний дисплей" })
             }))
             if (!ok) return
 
+            System.out.println("MangustShell READY displayId=$displayId ${width}x$height @ ${dpi}dpi")
             while (running) {
                 val len = inp.readInt()
                 if (len <= 0 || len > 4 * 1024 * 1024) break
@@ -100,10 +118,27 @@ object ShellDisplayMain {
                 handleIncoming(data)
             }
         } catch (e: Exception) {
-            System.err.println("MangustShell error: ${e.message}")
+            val real = unwrap(e)
+            System.err.println("MangustShell error: ${real.javaClass.simpleName}: ${real.message}")
         } finally {
             stopEncoderAndDisplay()
+            try { socket?.close() } catch (_: Exception) {}
         }
+    }
+
+    private fun unwrap(t: Throwable): Throwable =
+        if (t is InvocationTargetException && t.targetException != null) t.targetException else t
+
+    @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
+    private fun getShellContext(): Context {
+        cachedShellContext?.let { return it }
+        val atCls = Class.forName("android.app.ActivityThread")
+        val existing = try { atCls.getMethod("currentActivityThread").invoke(null) } catch (_: Throwable) { null }
+        val threadObj = existing ?: atCls.getMethod("systemMain").invoke(null)
+        val sysCtx = atCls.getMethod("getSystemContext").invoke(threadObj) as Context
+        val shellCtx = sysCtx.createPackageContext("com.android.shell", 0)
+        cachedShellContext = shellCtx
+        return shellCtx
     }
 
     private fun sendFrame(payload: ByteArray) {
@@ -119,31 +154,66 @@ object ShellDisplayMain {
         }
     }
 
-    private fun startIndependentDisplay(): Boolean {
-        stopEncoderAndDisplay()
-        val mime = if (useHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
-        val codecId = if (useHevc) Protocol.CODEC_HEVC else Protocol.CODEC_H264
-        val w = (width + 15) and 15.inv()
-        val h = (height + 15) and 15.inv()
-
-        val format = MediaFormat.createVideoFormat(mime, w, h).apply {
+    private fun configureEncoder(mime: String, w: Int, h: Int): Pair<MediaCodec, Surface> {
+        val enc = MediaCodec.createEncoderByType(mime)
+        val primary = MediaFormat.createVideoFormat(mime, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateMbps * 1_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, 60)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-            setInteger(MediaFormat.KEY_LATENCY, 0)
+            setInteger(MediaFormat.KEY_PRIORITY, 0)
+            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
         }
-
-        val enc = MediaCodec.createEncoderByType(mime)
-        enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        try {
+            enc.configure(primary, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        } catch (e: Exception) {
+            System.err.println("MangustShell primary encoder config fallback ($mime): ${e.message}")
+            enc.reset()
+            val fallback = MediaFormat.createVideoFormat(mime, w, h).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrateMbps * 1_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            }
+            enc.configure(fallback, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        }
         val surface = enc.createInputSurface()
         enc.start()
+        return enc to surface
+    }
+
+    private fun startIndependentDisplay(): Boolean {
+        stopEncoderAndDisplay()
+        lastError = ""
+        lastCodecConfigPacket = null
+        val w = (width + 15) and 15.inv()
+        val h = (height + 15) and 15.inv()
+
+        var activeMime = if (useHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        val pair = try {
+            configureEncoder(activeMime, w, h)
+        } catch (e: Exception) {
+            if (useHevc) {
+                System.err.println("MangustShell HEVC failed, falling back to H.264: ${e.message}")
+                activeMime = MediaFormat.MIMETYPE_VIDEO_AVC
+                configureEncoder(activeMime, w, h)
+            } else {
+                lastError = "MediaCodec error: ${unwrap(e).message}"
+                System.err.println("MangustShell encoder failed: $lastError")
+                return false
+            }
+        }
+
+        val enc = pair.first
+        val surface = pair.second
+        val codecId = if (activeMime == MediaFormat.MIMETYPE_VIDEO_HEVC) Protocol.CODEC_HEVC else Protocol.CODEC_H264
         codec = enc
         inputSurface = surface
 
         val created = createShellVirtualDisplay(surface, w, h, dpi)
         if (!created) {
-            System.err.println("MangustShell: failed to create independent VirtualDisplay")
+            System.err.println("MangustShell: failed to create independent VirtualDisplay: $lastError")
             stopEncoderAndDisplay()
             return false
         }
@@ -162,8 +232,13 @@ object ShellDisplayMain {
                             buf.get(bytes)
                             val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                             val isKey = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
-                            if (isConfig) sendFrame(Protocol.encodeVideoConfig(codecId, w, h, 60, bytes))
-                            else sendFrame(Protocol.encodeVideoFrame(isKey, info.presentationTimeUs, bytes))
+                            if (isConfig) {
+                                val pkt = Protocol.encodeVideoConfig(codecId, w, h, 60, bytes)
+                                lastCodecConfigPacket = pkt
+                                sendFrame(pkt)
+                            } else {
+                                sendFrame(Protocol.encodeVideoFrame(isKey, info.presentationTimeUs, bytes))
+                            }
                         }
                         enc.releaseOutputBuffer(idx, false)
                     }
@@ -175,66 +250,89 @@ object ShellDisplayMain {
 
     /**
      * Creates a TRUE independent secondary VirtualDisplay under `com.android.shell` (UID 2000)
-     * across Android 12L (API 32), 13 (API 33), 14 (API 34), and 15 (API 35).
+     * across Android 12L (API 32) through Android 16 (API 36) including OxygenOS / OneUI / HyperOS.
      */
     @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
     private fun createShellVirtualDisplay(surface: Surface, w: Int, h: Int, density: Int): Boolean {
-        val flags = VD_FLAG_PUBLIC or
-            VD_FLAG_OWN_CONTENT_ONLY or
-            VD_FLAG_SUPPORTS_TOUCH or
-            VD_FLAG_ROTATES_WITH_CONTENT or
-            VD_FLAG_DESTROY_CONTENT_ON_REMOVAL or
-            VD_FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS or
-            VD_FLAG_TRUSTED or
-            VD_FLAG_OWN_DISPLAY_GROUP or
-            VD_FLAG_ALWAYS_UNLOCKED
-
-        // Strategy 1: Android 13–15 DisplayManager.createVirtualDisplay(VirtualDisplayConfig) via Shell Context
-        try {
-            val atCls = Class.forName("android.app.ActivityThread")
-            val systemMain = atCls.getMethod("systemMain").invoke(null)
-            val sysCtx = atCls.getMethod("getSystemContext").invoke(systemMain) as android.content.Context
-            val shellCtx = sysCtx.createPackageContext("com.android.shell", 0)
-            val dm = shellCtx.getSystemService(DisplayManager::class.java)
-
-            val cfgBuilderCls = Class.forName("android.hardware.display.VirtualDisplayConfig\$Builder")
-            val builder = cfgBuilderCls.getConstructor(
-                String::class.java,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType,
-                Int::class.javaPrimitiveType
-            ).newInstance("MangustProDisplay", w, h, density)
-            cfgBuilderCls.getMethod("setFlags", Int::class.javaPrimitiveType).invoke(builder, flags)
-            cfgBuilderCls.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
-            val cfg = cfgBuilderCls.getMethod("build").invoke(builder)
-
-            val cfgCls = Class.forName("android.hardware.display.VirtualDisplayConfig")
-            val vd = DisplayManager::class.java
-                .getMethod("createVirtualDisplay", cfgCls)
-                .invoke(dm, cfg) as VirtualDisplay
-            virtualDisplay = vd
-            displayId = vd.display.displayId
-            if (displayId > 0) return true
-        } catch (e: Exception) {
-            System.err.println("VD Strategy 1 note: ${e.message}")
+        val dm = try {
+            getShellContext().getSystemService(DisplayManager::class.java)
+        } catch (t: Throwable) {
+            val real = unwrap(t)
+            lastError = "ShellContext failed: ${real.javaClass.simpleName}: ${real.message}"
+            System.err.println("MangustShell $lastError")
+            return false
+        }
+        if (dm == null) {
+            lastError = "DisplayManager service is null"
+            return false
         }
 
-        // Strategy 2: Classic DisplayManager.createVirtualDisplay(...) via com.android.shell context
-        try {
-            val atCls = Class.forName("android.app.ActivityThread")
-            val systemMain = atCls.getMethod("systemMain").invoke(null)
-            val sysCtx = atCls.getMethod("getSystemContext").invoke(systemMain) as android.content.Context
-            val shellCtx = sysCtx.createPackageContext("com.android.shell", 0)
-            val dm = shellCtx.getSystemService(DisplayManager::class.java)
-            val vd = dm.createVirtualDisplay("MangustProDisplay", w, h, density, surface, flags)
-            virtualDisplay = vd
-            displayId = vd.display.displayId
-            if (displayId > 0) return true
-        } catch (e: Exception) {
-            System.err.println("VD Strategy 2 note: ${e.message}")
-        }
+        val flagCandidates = buildList {
+            if (Build.VERSION.SDK_INT >= 34) add(FLAGS_API34)
+            if (Build.VERSION.SDK_INT >= 33) add(FLAGS_API33)
+            add(FLAGS_TRUSTED_BASIC)
+            add(FLAGS_MINIMAL)
+        }.distinct()
 
+        for (flags in flagCandidates) {
+            // Strategy A: Android 13+ VirtualDisplayConfig.Builder
+            if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                    val cfgBuilderCls = Class.forName("android.hardware.display.VirtualDisplayConfig\$Builder")
+                    val builder = cfgBuilderCls.getConstructor(
+                        String::class.java,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType,
+                        Int::class.javaPrimitiveType
+                    ).newInstance("MangustProDisplay", w, h, density)
+                    cfgBuilderCls.getMethod("setFlags", Int::class.javaPrimitiveType).invoke(builder, flags)
+                    cfgBuilderCls.getMethod("setSurface", Surface::class.java).invoke(builder, surface)
+                    try {
+                        cfgBuilderCls.getMethod("setRequestedRefreshRate", Float::class.javaPrimitiveType)
+                            .invoke(builder, 60f)
+                    } catch (_: Throwable) {}
+                    val cfg = cfgBuilderCls.getMethod("build").invoke(builder)
+
+                    val cfgCls = Class.forName("android.hardware.display.VirtualDisplayConfig")
+                    val vd = DisplayManager::class.java
+                        .getMethod("createVirtualDisplay", cfgCls)
+                        .invoke(dm, cfg) as VirtualDisplay
+                    virtualDisplay = vd
+                    displayId = vd.display.displayId
+                    if (displayId > 0) {
+                        System.out.println("MangustShell VirtualDisplay created (Builder) flags=0x${flags.toString(16)} id=$displayId")
+                        return true
+                    }
+                } catch (t: Throwable) {
+                    val real = unwrap(t)
+                    lastError = "VD(Builder,0x${flags.toString(16)}): ${real.javaClass.simpleName}: ${real.message}"
+                    System.err.println("MangustShell $lastError")
+                }
+            }
+
+            // Strategy B: Classic DisplayManager.createVirtualDisplay(...)
+            try {
+                val vd = dm.createVirtualDisplay("MangustProDisplay", w, h, density, surface, flags)
+                virtualDisplay = vd
+                displayId = vd.display.displayId
+                if (displayId > 0) {
+                    System.out.println("MangustShell VirtualDisplay created (Classic) flags=0x${flags.toString(16)} id=$displayId")
+                    return true
+                }
+            } catch (t: Throwable) {
+                val real = unwrap(t)
+                lastError = "VD(Classic,0x${flags.toString(16)}): ${real.javaClass.simpleName}: ${real.message}"
+                System.err.println("MangustShell $lastError")
+            }
+        }
         return false
+    }
+
+    private fun pushConfigAndKeyframe() {
+        lastCodecConfigPacket?.let { sendFrame(it) }
+        try {
+            codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) })
+        } catch (_: Exception) {}
     }
 
     private fun handleIncoming(data: ByteArray) {
@@ -304,15 +402,14 @@ object ShellDisplayMain {
 
     private fun handleShellCommand(json: JSONObject) {
         when (json.optString("cmd")) {
-            "request_keyframe" -> {
-                try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } catch (_: Exception) {}
-            }
+            "request_keyframe" -> pushConfigAndKeyframe()
             "launch_app" -> {
                 val pkg = json.optString("package")
                 if (pkg.isNotBlank() && displayId > 0) {
                     val comp = resolveLauncherActivity(pkg)
                     if (comp.isNotBlank()) exec("am start --display $displayId -n $comp")
                     else exec("cmd activity start-activity --display $displayId -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $pkg")
+                    pushConfigAndKeyframe()
                     pushTasksList()
                 }
             }
@@ -328,6 +425,7 @@ object ShellDisplayMain {
                     if (c1.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c1")
                     if (c2.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c2")
                     resizeTopTwoTasks(splitX)
+                    pushConfigAndKeyframe()
                     pushTasksList()
                 }
             }
@@ -336,6 +434,7 @@ object ShellDisplayMain {
             "focus_task" -> {
                 val tid = json.optInt("taskId", -1)
                 if (tid > 0) exec("am stack move-top-activity-to-pinned-stack $tid 0 0 $width $height")
+                pushConfigAndKeyframe()
             }
             "close_task" -> {
                 val tid = json.optInt("taskId", -1)
@@ -355,11 +454,7 @@ object ShellDisplayMain {
     @SuppressLint("PrivateApi", "WrongConstant")
     private fun toggleHotspot(enable: Boolean) {
         try {
-            val atCls = Class.forName("android.app.ActivityThread")
-            val sysMain = atCls.getMethod("systemMain").invoke(null)
-            val sysCtx = atCls.getMethod("getSystemContext").invoke(sysMain) as android.content.Context
-            val shellCtx = sysCtx.createPackageContext("com.android.shell", 0)
-            val tethering = shellCtx.getSystemService("tethering") ?: return
+            val tethering = getShellContext().getSystemService("tethering") ?: return
             val tmCls = Class.forName("android.net.TetheringManager")
             if (!enable) {
                 tmCls.getMethod("stopTethering", Int::class.javaPrimitiveType).invoke(tethering, 0)
@@ -376,8 +471,8 @@ object ShellDisplayMain {
             val execDirect = java.util.concurrent.Executor { it.run() }
             tmCls.getMethod("startTethering", reqCls, java.util.concurrent.Executor::class.java, cbCls)
                 .invoke(tethering, req, execDirect, cb)
-        } catch (e: Exception) {
-            System.err.println("MangustShell hotspot note: ${e.message}")
+        } catch (t: Throwable) {
+            System.err.println("MangustShell hotspot note: ${unwrap(t).message}")
         }
     }
 
