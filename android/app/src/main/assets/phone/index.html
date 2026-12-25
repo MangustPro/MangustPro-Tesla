@@ -87,9 +87,20 @@
 
       <div class="card">
         <h2>Майстер дозволів (без Root)</h2>
-        <div class="row">
-          <div><label><span class="status-dot" id="dotVd"></span>SPAKE2 Бездротове налагодження (ADB)</label><small>Незалежний віртуальний дисплей + Split-Screen</small></div>
-          <button class="btn primary" style="width:auto;padding:0 14px;height:36px" onclick="MangustNative.startAdbPairing()">Спарити</button>
+        <div class="row" style="flex-direction:column;align-items:stretch;gap:8px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+            <div>
+              <label><span class="status-dot" id="dotVd"></span>SPAKE2 Бездротове налагодження (ADB)</label>
+              <small>1. Натисніть «Спарити» → увімкніть «Бездротове налагодження» → «Підключити за кодом».<br/>2. Не закриваючи віконце з кодом, потягніть шторку сповіщень або введіть код нижче (у розділеному екрані):</small>
+            </div>
+            <button class="btn primary" style="width:auto;padding:0 14px;height:36px;flex-shrink:0" onclick="MangustNative.startAdbPairing()">Спарити</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="number" id="adbPortInput" placeholder="Порт" style="width:92px" />
+            <input type="number" id="adbCodeInput" placeholder="6 цифр" style="flex:1;width:auto" />
+            <button class="btn" style="width:auto;padding:0 14px;height:38px" onclick="MangustNative.pairAdbManual(document.getElementById('adbPortInput').value, document.getElementById('adbCodeInput').value)">OK</button>
+          </div>
+          <small id="adbPairStatusText" style="color:#93c5fd"></small>
         </div>
         <div class="row">
           <div><label><span class="status-dot" id="dotA11y"></span>Керування дотиками (Accessibility)</label><small>Резервний мультитач і жести</small></div>
@@ -287,6 +298,11 @@
       document.getElementById('usbBox').innerHTML = '💻 Тест на ноутбуці по USB:<br/>' + currentState.usbCmd + ' → http://127.0.0.1:' + currentState.port;
 
       document.getElementById('dotVd').classList.toggle('ok', !!currentState.independentDisplay);
+      if (currentState.pairingPort > 0) {
+        const portEl = document.getElementById('adbPortInput');
+        if (!portEl.value) portEl.placeholder = String(currentState.pairingPort);
+      }
+      document.getElementById('adbPairStatusText').textContent = currentState.adbPairStatus || (currentState.pairingPort > 0 ? `Знайдено порт спарення: ${currentState.pairingPort}` : '');
       document.getElementById('dotA11y').classList.toggle('ok', !!currentState.accessibilityReady);
       document.getElementById('dotIme').classList.toggle('ok', !!currentState.imeReady);
       document.getElementById('dotNotif').classList.toggle('ok', !!currentState.notifReady);
