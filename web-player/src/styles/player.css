@@ -153,6 +153,55 @@ html, body {
 }
 .split-quick-bar button:hover { background: rgba(59, 130, 246, 0.85); }
 
+/* Horizontal Split Divider for 3-window (1+2) and 4-window (2x2) Multi-Screen */
+.split-divider-h {
+  position: absolute;
+  left: 55%;
+  right: 0;
+  top: 50%;
+  height: 24px;
+  margin-top: -12px;
+  z-index: 25;
+  cursor: row-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.split-divider-h::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+.split-divider-h.dragging::before {
+  background: rgba(96, 165, 250, 0.9);
+  height: 3px;
+}
+.split-pill-h {
+  position: relative;
+  z-index: 2;
+  width: 68px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(22, 27, 42, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.split-grip-h {
+  width: 30px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+}
+
 /* Launcher Full-Bleed Overlay */
 .launcher-overlay {
   position: absolute;
@@ -488,6 +537,28 @@ body.mode-stream .launcher-overlay {
   filter: none;
 }
 .pair-glyph .app-glyph svg { width: 34px; height: 34px; }
+
+/* 2x2 Mini Icon Cluster for 3- and 4-window Multi-Screen Presets */
+.multi-glyph {
+  width: 66px;
+  height: 66px;
+  padding: 4px;
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 3px;
+  place-items: center;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.34));
+}
+.multi-glyph .app-glyph {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  filter: none;
+}
+.multi-glyph .app-glyph svg { width: 26px; height: 26px; }
 
 .app-label {
   font-size: 12px;

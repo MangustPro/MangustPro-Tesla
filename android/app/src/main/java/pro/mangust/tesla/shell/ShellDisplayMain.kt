@@ -64,12 +64,11 @@ object ShellDisplayMain {
     @Volatile private var hadActiveTaskOnDisplay: Boolean = false
     @Volatile private var lastLaunchAtMs: Long = 0L
     @Volatile private var cachedAtm: Any? = null
-    @Volatile private var splitLeftPkg: String = ""
-    @Volatile private var splitRightPkg: String = ""
-    @Volatile private var splitLeftTaskId: Int = -1
-    @Volatile private var splitRightTaskId: Int = -1
-    @Volatile private var splitRatio: Double = 0.55
-    @Volatile private var splitActive: Boolean = false
+    @Volatile private var multiLayout: Int = 1 // 1 = fullscreen, 2 = 1+1, 3 = 1+2, 4 = 2x2
+    private val multiPackages = mutableListOf<String>()
+    private val multiTaskIds = mutableListOf<Int>()
+    @Volatile private var splitRatioX: Double = 0.55
+    @Volatile private var splitRatioY: Double = 0.50
 
     private var outStream: DataOutputStream? = null
     private val outLock = Any()
@@ -496,11 +495,10 @@ object ShellDisplayMain {
                 val pkg = json.optString("package")
                 if (pkg.isNotBlank() && displayId > 0) {
                     lastLaunchAtMs = System.currentTimeMillis()
-                    splitActive = false
-                    splitLeftPkg = ""; splitRightPkg = ""
-                    splitLeftTaskId = -1; splitRightTaskId = -1
+                    clearMultiState()
                     launchOrMoveAppToDisplay(pkg, freeform = false)
                     hadActiveTaskOnDisplay = true
+                    sendMultiState()
                     scheduleKeyframes()
                     pushTasksList()
                 }
@@ -511,37 +509,76 @@ object ShellDisplayMain {
                 val ratio = json.optDouble("ratio", 0.55).coerceIn(0.25, 0.75)
                 if (displayId > 0 && first.isNotBlank() && second.isNotBlank()) {
                     lastLaunchAtMs = System.currentTimeMillis()
-                    launchSplitPair(first, second, ratio)
+                    launchMultiGrid(listOf(first, second), ratio, 0.5)
                 }
             }
-            "add_split_right" -> {
-                val second = json.optString("package")
-                val ratio = json.optDouble("ratio", 0.55).coerceIn(0.25, 0.75)
-                if (displayId > 0 && second.isNotBlank()) {
-                    val cur = queryTasks(ourDisplayOnly = true).firstOrNull()?.packageName ?: ""
+            "launch_multi" -> {
+                val arr = json.optJSONArray("packages")
+                val pkgs = mutableListOf<String>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val p = arr.optString(i).trim()
+                        if (p.isNotBlank() && p !in pkgs) pkgs.add(p)
+                    }
+                }
+                val rx = json.optDouble("ratioX", 0.55).coerceIn(0.25, 0.75)
+                val ry = json.optDouble("ratioY", 0.50).coerceIn(0.25, 0.75)
+                if (displayId > 0 && pkgs.isNotEmpty()) {
                     lastLaunchAtMs = System.currentTimeMillis()
-                    if (cur.isNotBlank() && cur != second) {
-                        launchSplitPair(cur, second, ratio)
-                    } else {
-                        launchOrMoveAppToDisplay(second, freeform = false)
+                    if (pkgs.size == 1) {
+                        clearMultiState()
+                        launchOrMoveAppToDisplay(pkgs[0], freeform = false)
                         hadActiveTaskOnDisplay = true
+                        sendMultiState()
                         scheduleKeyframes()
                         pushTasksList()
+                    } else {
+                        launchMultiGrid(pkgs.take(4), rx, ry)
+                    }
+                }
+            }
+            "add_split_right", "add_window" -> {
+                val nextPkg = json.optString("package").trim()
+                val rx = json.optDouble("ratioX", splitRatioX).coerceIn(0.25, 0.75)
+                val ry = json.optDouble("ratioY", splitRatioY).coerceIn(0.25, 0.75)
+                if (displayId > 0 && nextPkg.isNotBlank()) {
+                    lastLaunchAtMs = System.currentTimeMillis()
+                    val current = buildList {
+                        if (multiLayout >= 2 && multiPackages.isNotEmpty()) {
+                            addAll(multiPackages)
+                        } else {
+                            queryTasks(ourDisplayOnly = true).firstOrNull()?.packageName?.let { add(it) }
+                        }
+                    }.filter { it != nextPkg }.toMutableList()
+                    if (current.size >= 4) current[3] = nextPkg else current.add(nextPkg)
+                    if (current.size == 1) {
+                        clearMultiState()
+                        launchOrMoveAppToDisplay(current[0], freeform = false)
+                        hadActiveTaskOnDisplay = true
+                        sendMultiState()
+                        scheduleKeyframes()
+                        pushTasksList()
+                    } else {
+                        launchMultiGrid(current.take(4), rx, ry)
                     }
                 }
             }
             "swap_split" -> {
-                if (splitActive && displayId > 0) {
-                    val tmpPkg = splitLeftPkg; splitLeftPkg = splitRightPkg; splitRightPkg = tmpPkg
-                    val tmpId = splitLeftTaskId; splitLeftTaskId = splitRightTaskId; splitRightTaskId = tmpId
-                    applySplitLayout(splitRatio)
+                if (multiLayout >= 2 && multiPackages.size >= 2 && displayId > 0) {
+                    val tmpPkg = multiPackages[0]; multiPackages[0] = multiPackages[1]; multiPackages[1] = tmpPkg
+                    if (multiTaskIds.size >= 2) {
+                        val tmpId = multiTaskIds[0]; multiTaskIds[0] = multiTaskIds[1]; multiTaskIds[1] = tmpId
+                    }
+                    applyMultiLayout(splitRatioX, splitRatioY, changeModes = true)
                     scheduleKeyframes()
                 }
             }
-            "split_resize" -> {
-                val ratio = json.optDouble("ratio", 0.5).coerceIn(0.25, 0.75)
-                splitRatio = ratio
-                applySplitLayout(ratio)
+            "split_resize", "multi_resize" -> {
+                val rx = json.optDouble("ratioX", json.optDouble("ratio", splitRatioX)).coerceIn(0.25, 0.75)
+                val ry = json.optDouble("ratioY", splitRatioY).coerceIn(0.25, 0.75)
+                splitRatioX = rx
+                splitRatioY = ry
+                applyMultiLayout(rx, ry, changeModes = false)
                 scheduleKeyframes()
             }
             "list_tasks" -> pushTasksList()
@@ -549,11 +586,12 @@ object ShellDisplayMain {
                 val tid = json.optInt("taskId", -1)
                 if (tid > 0) {
                     lastLaunchAtMs = System.currentTimeMillis()
-                    splitActive = false
+                    clearMultiState()
                     bringTaskToDisplayFront(tid, freeform = false)
                     val task = queryTasks(ourDisplayOnly = true).firstOrNull { it.taskId == tid }
-                    if (task != null) applyWindowBounds(listOf(Triple(task.rawTask, 1, Rect())))
+                    if (task != null) applyWindowBounds(listOf(Triple(task.rawTask, 1, Rect())), changeModes = true)
                     hadActiveTaskOnDisplay = true
+                    sendMultiState()
                 }
                 scheduleKeyframes()
                 pushTasksList()
@@ -664,14 +702,25 @@ object ShellDisplayMain {
         val atm = getAtm() ?: return
         try {
             val atmCls = Class.forName("android.app.IActivityTaskManager")
-            // 3 = RESIZE_MODE_USER_FORCED
+            // 4 = RESIZE_MODE_FORCE_RESIZEABLE (Catsla-verified on Android 12L-16)
             atmCls.getMethod("setTaskResizeable", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-                .invoke(atm, taskId, 3)
+                .invoke(atm, taskId, 4)
         } catch (_: Throwable) {}
     }
 
+    /**
+     * Catsla-exact Android 14/15 WM Shell transaction engine:
+     * - `changeModes = true`: sets windowingMode + bounds + 3-arg reorder(token, true, true) and commits
+     *   via `WindowOrganizer.startNewTransition(TRANSIT_CHANGE = 6, wct)` so Android 14/15 WM Shell
+     *   actually executes mode transitions (Fullscreen <-> 2/3/4-window freeform & swaps)!
+     * - `changeModes = false`: live divider resize via `setBounds` + `setBoundsChangeTransaction(token, rect)`
+     *   + `applyTransaction(wct)` (followed by `startNewTransition(6, wct)` fallback if bounds didn't stick).
+     */
     @SuppressLint("PrivateApi")
-    private fun applyWindowBounds(targets: List<Triple<ActivityManager.RunningTaskInfo, Int, Rect>>) {
+    private fun applyWindowBounds(
+        targets: List<Triple<ActivityManager.RunningTaskInfo, Int, Rect>>,
+        changeModes: Boolean = true,
+    ) {
         if (targets.isEmpty()) return
         for ((task, mode, _) in targets) {
             if (mode == 5) setTaskResizeable(task.taskId)
@@ -684,36 +733,52 @@ object ShellDisplayMain {
             val wct = wctCls.getConstructor().newInstance()
             val organizer = orgCls.getConstructor().newInstance()
             val tokenField = ActivityManager.RunningTaskInfo::class.java.getField("token")
-            val setMode = wctCls.getMethod("setWindowingMode", tokenCls, Int::class.javaPrimitiveType)
             val setBounds = wctCls.getMethod("setBounds", tokenCls, Rect::class.java)
-            val setBoundsChange = try {
-                wctCls.getMethod("setBoundsChangeTransaction", tokenCls, Rect::class.java)
-            } catch (_: Throwable) { null }
-            val reorder = try {
-                wctCls.getMethod("reorder", tokenCls, Boolean::class.javaPrimitiveType)
-            } catch (_: Throwable) { null }
 
-            for ((task, mode, rect) in targets) {
-                val token = tokenField.get(task) ?: continue
-                setMode.invoke(wct, token, mode)
-                if (mode == 1 && rect.isEmpty) {
-                    // Explicitly snap SurfaceControl position back to (0,0) full display bounds before clearing override
-                    val full = Rect(0, 0, width, height)
-                    setBounds.invoke(wct, token, Rect())
-                    setBoundsChange?.invoke(wct, token, full)
-                } else {
+            if (!changeModes) {
+                val setBoundsChange = try {
+                    wctCls.getMethod("setBoundsChangeTransaction", tokenCls, Rect::class.java)
+                } catch (_: Throwable) { null }
+                for ((task, _, rect) in targets) {
+                    val token = tokenField.get(task) ?: continue
                     setBounds.invoke(wct, token, rect)
                     setBoundsChange?.invoke(wct, token, rect)
                 }
-                reorder?.invoke(wct, token, true)
+                orgCls.getMethod("applyTransaction", wctCls).invoke(organizer, wct)
+                applied = true
+            } else {
+                val setMode = wctCls.getMethod("setWindowingMode", tokenCls, Int::class.javaPrimitiveType)
+                val reorder3 = try {
+                    wctCls.getMethod("reorder", tokenCls, Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+                } catch (_: Throwable) { null }
+                val reorder2 = try {
+                    wctCls.getMethod("reorder", tokenCls, Boolean::class.javaPrimitiveType)
+                } catch (_: Throwable) { null }
+
+                for ((task, mode, rect) in targets) {
+                    val token = tokenField.get(task) ?: continue
+                    setMode.invoke(wct, token, mode)
+                    setBounds.invoke(wct, token, if (mode == 1) Rect() else rect)
+                    if (reorder3 != null) reorder3.invoke(wct, token, true, true)
+                    else reorder2?.invoke(wct, token, true)
+                }
+
+                val startTrans = try {
+                    orgCls.getMethod("startNewTransition", Int::class.javaPrimitiveType, wctCls)
+                } catch (_: Throwable) { null }
+                if (startTrans != null) {
+                    startTrans.invoke(organizer, 6 /* TRANSIT_CHANGE */, wct)
+                } else {
+                    orgCls.getMethod("applyTransaction", wctCls).invoke(organizer, wct)
+                }
+                applied = true
             }
-            orgCls.getMethod("applyTransaction", wctCls).invoke(organizer, wct)
-            applied = true
         } catch (t: Throwable) {
             System.err.println("MangustShell WindowOrganizer note: ${unwrap(t).message}")
         }
 
-        if (!applied) {
+        // Also mirror via IActivityTaskManager.resizeTask for immediate WM bounds consistency on OxygenOS
+        if (!applied || !changeModes) {
             val atm = getAtm()
             if (atm != null) {
                 try {
@@ -801,9 +866,9 @@ object ShellDisplayMain {
             val moved = queryTasks(ourDisplayOnly = true).firstOrNull { it.packageName == pkg }
             if (moved != null) {
                 if (!freeform) {
-                    applyWindowBounds(listOf(Triple(moved.rawTask, 1, Rect())))
+                    applyWindowBounds(listOf(Triple(moved.rawTask, 1, Rect())), changeModes = true)
                 } else if (bounds != null) {
-                    applyWindowBounds(listOf(Triple(moved.rawTask, 5, bounds)))
+                    applyWindowBounds(listOf(Triple(moved.rawTask, 5, bounds)), changeModes = true)
                 }
                 return moved
             }
@@ -837,9 +902,9 @@ object ShellDisplayMain {
             val found = queryTasks(ourDisplayOnly = true).firstOrNull { it.packageName == pkg }
             if (found != null) {
                 if (!freeform) {
-                    applyWindowBounds(listOf(Triple(found.rawTask, 1, Rect())))
+                    applyWindowBounds(listOf(Triple(found.rawTask, 1, Rect())), changeModes = true)
                 } else if (bounds != null) {
-                    applyWindowBounds(listOf(Triple(found.rawTask, 5, bounds)))
+                    applyWindowBounds(listOf(Triple(found.rawTask, 5, bounds)), changeModes = true)
                 }
                 return found
             }
@@ -848,61 +913,101 @@ object ShellDisplayMain {
         return null
     }
 
-    private fun launchSplitPair(firstPkg: String, secondPkg: String, ratio: Double) {
+    private fun clearMultiState() {
+        multiLayout = 1
+        multiPackages.clear()
+        multiTaskIds.clear()
+    }
+
+    private fun sendMultiState() {
+        sendFrame(Protocol.encodeServerJson(JSONObject().apply {
+            put("type", "split_state")
+            put("active", multiLayout >= 2)
+            put("layout", multiLayout)
+            put("ratio", splitRatioX)
+            put("ratioX", splitRatioX)
+            put("ratioY", splitRatioY)
+        }))
+    }
+
+    private fun computeMultiRects(count: Int, rx: Double, ry: Double): List<Rect> {
+        val sx = (width * rx).toInt().coerceIn(200, width - 200)
+        val sy = (height * ry).toInt().coerceIn(180, height - 180)
+        return when (count) {
+            2 -> listOf(
+                Rect(0, 0, sx, height),
+                Rect(sx, 0, width, height),
+            )
+            3 -> listOf(
+                Rect(0, 0, sx, height),     // Left large (e.g. Waze)
+                Rect(sx, 0, width, sy),     // Top-Right (e.g. YouTube)
+                Rect(sx, sy, width, height) // Bottom-Right (e.g. Spotify/Telegram)
+            )
+            else -> listOf(
+                Rect(0, 0, sx, sy),         // Top-Left
+                Rect(sx, 0, width, sy),     // Top-Right
+                Rect(0, sy, sx, height),    // Bottom-Left
+                Rect(sx, sy, width, height) // Bottom-Right
+            )
+        }
+    }
+
+    private fun launchMultiGrid(pkgs: List<String>, rx: Double, ry: Double) {
+        val clean = pkgs.distinct().take(4)
+        if (clean.size < 2) return
         execArgs("settings", "put", "global", "enable_freeform_support", "1")
         execArgs("settings", "put", "global", "force_resizable_activities", "1")
-        splitLeftPkg = firstPkg
-        splitRightPkg = secondPkg
-        splitRatio = ratio
-        splitActive = true
+
+        multiLayout = clean.size
+        multiPackages.clear()
+        multiPackages.addAll(clean)
+        multiTaskIds.clear()
+        splitRatioX = rx
+        splitRatioY = ry
         hadActiveTaskOnDisplay = true
 
-        val splitX = (width * ratio).toInt().coerceIn(200, width - 200)
-        val leftRect = Rect(0, 0, splitX, height)
-        val rightRect = Rect(splitX, 0, width, height)
+        val rects = computeMultiRects(clean.size, rx, ry)
+        for (i in clean.indices) {
+            val t = launchOrMoveAppToDisplay(clean[i], freeform = true, bounds = rects[i])
+            multiTaskIds.add(t?.taskId ?: -1)
+        }
 
-        val t1 = launchOrMoveAppToDisplay(firstPkg, freeform = true, bounds = leftRect)
-        val t2 = launchOrMoveAppToDisplay(secondPkg, freeform = true, bounds = rightRect)
-        splitLeftTaskId = t1?.taskId ?: -1
-        splitRightTaskId = t2?.taskId ?: -1
-
-        // Re-apply atomic side-by-side transaction after both activities settle so neither overlaps
-        applySplitLayout(ratio)
-        thread(name = "MangustSplitSettle", isDaemon = true) {
+        sendMultiState()
+        applyMultiLayout(rx, ry, changeModes = true)
+        thread(name = "MangustMultiSettle", isDaemon = true) {
             try {
                 Thread.sleep(350)
-                if (running && splitActive) applySplitLayout(ratio)
-                Thread.sleep(500)
-                if (running && splitActive) applySplitLayout(ratio)
+                if (running && multiLayout == clean.size) applyMultiLayout(splitRatioX, splitRatioY, changeModes = true)
+                Thread.sleep(550)
+                if (running && multiLayout == clean.size) applyMultiLayout(splitRatioX, splitRatioY, changeModes = false)
             } catch (_: Exception) {}
         }
         scheduleKeyframes()
         pushTasksList()
     }
 
-    private fun applySplitLayout(ratio: Double) {
-        if (displayId <= 0) return
-        val splitX = (width * ratio).toInt().coerceIn(200, width - 200)
-        val leftRect = Rect(0, 0, splitX, height)
-        val rightRect = Rect(splitX, 0, width, height)
-
+    private fun applyMultiLayout(rx: Double, ry: Double, changeModes: Boolean) {
+        if (displayId <= 0 || multiLayout < 2) return
+        val rects = computeMultiRects(multiLayout, rx, ry)
         val onOurs = queryTasks(ourDisplayOnly = true)
-        val leftTask = onOurs.firstOrNull { it.taskId == splitLeftTaskId || (splitLeftPkg.isNotBlank() && it.packageName == splitLeftPkg) }
-            ?: onOurs.getOrNull(0)
-        val rightTask = onOurs.firstOrNull { (it.taskId == splitRightTaskId || (splitRightPkg.isNotBlank() && it.packageName == splitRightPkg)) && it.taskId != leftTask?.taskId }
-            ?: onOurs.firstOrNull { it.taskId != leftTask?.taskId }
-
+        val usedIds = HashSet<Int>()
         val batch = mutableListOf<Triple<ActivityManager.RunningTaskInfo, Int, Rect>>()
-        if (leftTask != null) {
-            splitLeftTaskId = leftTask.taskId
-            batch.add(Triple(leftTask.rawTask, 5, leftRect))
-        }
-        if (rightTask != null) {
-            splitRightTaskId = rightTask.taskId
-            batch.add(Triple(rightTask.rawTask, 5, rightRect))
+
+        for (i in 0 until multiLayout) {
+            val wantId = multiTaskIds.getOrNull(i) ?: -1
+            val wantPkg = multiPackages.getOrNull(i) ?: ""
+            val found = onOurs.firstOrNull { it.taskId == wantId && it.taskId !in usedIds }
+                ?: onOurs.firstOrNull { wantPkg.isNotBlank() && it.packageName == wantPkg && it.taskId !in usedIds }
+                ?: onOurs.firstOrNull { it.taskId !in usedIds }
+            if (found != null) {
+                usedIds.add(found.taskId)
+                while (multiTaskIds.size <= i) multiTaskIds.add(-1)
+                multiTaskIds[i] = found.taskId
+                batch.add(Triple(found.rawTask, 5, rects[i]))
+            }
         }
         if (batch.isNotEmpty()) {
-            applyWindowBounds(batch)
+            applyWindowBounds(batch, changeModes = changeModes)
         }
     }
 
@@ -913,7 +1018,7 @@ object ShellDisplayMain {
         val anyVisible = onOurs.any { it.isVisible }
         if (onOurs.isEmpty() || !anyVisible) {
             hadActiveTaskOnDisplay = false
-            splitActive = false
+            clearMultiState()
             pushTasksList()
             sendFrame(Protocol.encodeServerJson(JSONObject().put("type", "display_empty")))
         }

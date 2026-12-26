@@ -189,9 +189,18 @@ function sendResize() {
   transport.sendBinary(resizePacket(w, h));
 }
 
+function pairPackages(p) {
+  if (!p) return [];
+  if (Array.isArray(p.apps) && p.apps.length >= 2) return p.apps;
+  return [p.first, p.second].filter(Boolean);
+}
+
 function populateRealHomeFromPhoneApps(items) {
   const installedIds = new Set(items.map((a) => a.id));
-  saved.pairs = saved.pairs.filter((p) => installedIds.has(p.first) && installedIds.has(p.second));
+  saved.pairs = saved.pairs.filter((p) => {
+    const pkgs = pairPackages(p);
+    return pkgs.length >= 2 && pkgs.every((id) => installedIds.has(id));
+  });
   const validPairIds = new Set(saved.pairs.map((p) => p.id));
   saved.home = saved.home.filter((id) => installedIds.has(id) || validPairIds.has(id));
   saved.favorites = saved.favorites.filter((id) => installedIds.has(id) || validPairIds.has(id));
@@ -323,7 +332,13 @@ function handleServerJson(msg) {
       showToast($('vehicleCmdStatus').textContent);
       break;
     case 'split_state':
-      runtime.activeSplit = msg.active ? { ratio: msg.ratio || 0.5 } : null;
+      runtime.activeSplit = msg.active
+        ? {
+            layout: Number(msg.layout || 2),
+            ratioX: Number(msg.ratioX ?? msg.ratio ?? 0.55),
+            ratioY: Number(msg.ratioY ?? 0.50),
+          }
+        : null;
       updateSplitDivider();
       break;
     case 'voice_status':
@@ -416,48 +431,117 @@ function setupCanvasInput() {
 }
 
 function updateSplitDivider() {
-  const div = $('splitDivider');
-  if (runtime.inStreamView && runtime.activeSplit) {
-    div.hidden = false;
-    div.style.left = `${Math.round(runtime.activeSplit.ratio * 100)}%`;
-  } else div.hidden = true;
+  const divV = $('splitDivider');
+  const divH = $('splitDividerH');
+  if (runtime.inStreamView && runtime.activeSplit && (runtime.activeSplit.layout || 2) >= 2) {
+    const layout = runtime.activeSplit.layout || 2;
+    const rx = runtime.activeSplit.ratioX ?? runtime.activeSplit.ratio ?? 0.55;
+    const ry = runtime.activeSplit.ratioY ?? 0.50;
+    const pctX = Math.round(rx * 100);
+    const pctY = Math.round(ry * 100);
+    divV.hidden = false;
+    divV.style.left = `${pctX}%`;
+    if (divH) {
+      if (layout >= 3) {
+        divH.hidden = false;
+        divH.style.top = `${pctY}%`;
+        divH.style.left = layout === 3 ? `${pctX}%` : '0%';
+      } else {
+        divH.hidden = true;
+      }
+    }
+  } else {
+    divV.hidden = true;
+    if (divH) divH.hidden = true;
+  }
 }
 
 function setupSplitDivider() {
-  const div = $('splitDivider');
-  const badge = $('splitRatioBadge');
-  let dragging = false;
-  div.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return;
-    dragging = true;
-    div.classList.add('dragging');
-    if (badge) badge.hidden = false;
-    div.setPointerCapture(e.pointerId);
-  });
-  div.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
-    const rect = $('screen').getBoundingClientRect();
-    const ratio = Math.max(0.25, Math.min(0.75, (e.clientX - rect.left) / rect.width));
-    runtime.activeSplit = { ratio };
-    const pct = Math.round(ratio * 100);
-    div.style.left = `${pct}%`;
-    if (badge) badge.textContent = `${pct}%`;
-  });
-  const endDrag = () => {
-    if (!dragging) return;
-    dragging = false;
-    div.classList.remove('dragging');
-    if (badge) badge.hidden = true;
-    sendControl({ cmd: 'split_resize', ratio: runtime.activeSplit?.ratio || 0.5 });
+  const divV = $('splitDivider');
+  const divH = $('splitDividerH');
+  const badgeV = $('splitRatioBadge');
+  const badgeH = $('splitRatioBadgeH');
+  let dragV = false;
+  let dragH = false;
+
+  const ensureSplit = () => {
+    if (!runtime.activeSplit) runtime.activeSplit = { layout: 2, ratioX: 0.55, ratioY: 0.50 };
+    return runtime.activeSplit;
   };
-  div.addEventListener('pointerup', endDrag);
-  div.addEventListener('pointercancel', endDrag);
-  div.addEventListener('dblclick', (e) => {
+  const emitResize = () => {
+    const s = ensureSplit();
+    sendControl({ cmd: 'multi_resize', ratioX: s.ratioX ?? 0.5, ratioY: s.ratioY ?? 0.5 });
+  };
+
+  divV.addEventListener('pointerdown', (e) => {
     if (e.target.closest('button')) return;
-    runtime.activeSplit = { ratio: 0.5 };
-    div.style.left = '50%';
-    sendControl({ cmd: 'split_resize', ratio: 0.5 });
+    dragV = true;
+    divV.classList.add('dragging');
+    if (badgeV) badgeV.hidden = false;
+    divV.setPointerCapture(e.pointerId);
   });
+  divV.addEventListener('pointermove', (e) => {
+    if (!dragV) return;
+    const rect = $('screen').getBoundingClientRect();
+    const rx = Math.max(0.25, Math.min(0.75, (e.clientX - rect.left) / rect.width));
+    const s = ensureSplit();
+    s.ratioX = rx;
+    const pct = Math.round(rx * 100);
+    divV.style.left = `${pct}%`;
+    if (divH && s.layout === 3) divH.style.left = `${pct}%`;
+    if (badgeV) badgeV.textContent = `${pct}%`;
+  });
+  const endDragV = () => {
+    if (!dragV) return;
+    dragV = false;
+    divV.classList.remove('dragging');
+    if (badgeV) badgeV.hidden = true;
+    emitResize();
+  };
+  divV.addEventListener('pointerup', endDragV);
+  divV.addEventListener('pointercancel', endDragV);
+  divV.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    const s = ensureSplit();
+    s.ratioX = 0.5;
+    updateSplitDivider();
+    emitResize();
+  });
+
+  if (divH) {
+    divH.addEventListener('pointerdown', (e) => {
+      dragH = true;
+      divH.classList.add('dragging');
+      if (badgeH) badgeH.hidden = false;
+      divH.setPointerCapture(e.pointerId);
+    });
+    divH.addEventListener('pointermove', (e) => {
+      if (!dragH) return;
+      const rect = $('screen').getBoundingClientRect();
+      const ry = Math.max(0.25, Math.min(0.75, (e.clientY - rect.top) / rect.height));
+      const s = ensureSplit();
+      s.ratioY = ry;
+      const pct = Math.round(ry * 100);
+      divH.style.top = `${pct}%`;
+      if (badgeH) badgeH.textContent = `${pct}%`;
+    });
+    const endDragH = () => {
+      if (!dragH) return;
+      dragH = false;
+      divH.classList.remove('dragging');
+      if (badgeH) badgeH.hidden = true;
+      emitResize();
+    };
+    divH.addEventListener('pointerup', endDragH);
+    divH.addEventListener('pointercancel', endDragH);
+    divH.addEventListener('dblclick', () => {
+      const s = ensureSplit();
+      s.ratioY = 0.5;
+      updateSplitDivider();
+      emitResize();
+    });
+  }
+
   const swapBtn = $('btnSplitSwap');
   if (swapBtn) swapBtn.onclick = (e) => {
     e.stopPropagation();
@@ -467,9 +551,11 @@ function setupSplitDivider() {
   const resetBtn = $('btnSplitReset');
   if (resetBtn) resetBtn.onclick = (e) => {
     e.stopPropagation();
-    runtime.activeSplit = { ratio: 0.5 };
-    div.style.left = '50%';
-    sendControl({ cmd: 'split_resize', ratio: 0.5 });
+    const s = ensureSplit();
+    s.ratioX = 0.5;
+    s.ratioY = 0.5;
+    updateSplitDivider();
+    emitResize();
   };
 }
 
@@ -491,9 +577,12 @@ function launchShortcut(id) {
   }
   const pair = findPair(id);
   if (pair) {
-    runtime.activeSplit = { ratio: pair.ratio || 0.55 };
+    const pkgs = pairPackages(pair);
+    const rx = pair.ratioX ?? pair.ratio ?? 0.55;
+    const ry = pair.ratioY ?? 0.50;
+    runtime.activeSplit = { layout: pkgs.length, ratioX: rx, ratioY: ry };
     runtime.pendingLaunchAfterVideo = !runtime.shellReady;
-    sendControl({ cmd: 'launch_pair', first: pair.first, second: pair.second, ratio: pair.ratio || 0.55 });
+    sendControl({ cmd: 'launch_multi', packages: pkgs, ratioX: rx, ratioY: ry });
     setStreamView(true);
     return;
   }
@@ -829,12 +918,16 @@ function renderHome() {
   grid.innerHTML = slice.map((id) => {
     const pair = findPair(id);
     if (pair) {
-      const a1 = findApp(pair.first);
-      const a2 = findApp(pair.second);
+      const pkgs = pairPackages(pair);
+      const apps = pkgs.map((p) => findApp(p)).filter(Boolean);
+      const glyphCls = apps.length >= 3 ? 'multi-glyph' : 'pair-glyph';
+      const label = apps.length >= 3
+        ? `${apps.length} вікна · ${apps.slice(0, 2).map((a) => a.name).join(' + ')}`
+        : apps.map((a) => a.name).join(' + ');
       return `<div class="app-icon-tile" data-launch="${id}">
         ${runtime.editHome ? `<button type="button" class="tile-remove" data-unpin="${id}">×</button>` : ''}
-        <div class="pair-glyph">${glyphHtml(a1)}${glyphHtml(a2)}</div>
-        <span class="app-label">${a1?.name || ''} + ${a2?.name || ''}</span>
+        <div class="${glyphCls}">${apps.slice(0, 4).map((a) => glyphHtml(a)).join('')}</div>
+        <span class="app-label">${label}</span>
       </div>`;
     }
     const app = findApp(id);
@@ -1123,28 +1216,32 @@ function openPinModal(title, onSuccess) {
 function openQuickSplitModal() {
   if (!runtime.apps.length) return showToast('Спочатку підключіть Android-телефон');
   const dlg = $('modalDialog');
+  const curCount = runtime.activeSplit?.layout || (runtime.inStreamView ? 1 : 0);
+  const nextCount = Math.min(4, Math.max(2, curCount + 1));
   const topList = PRIORITY_PACKAGES.map((p) => findApp(p)).filter(Boolean);
   const rest = runtime.apps.filter((a) => !PRIORITY_PACKAGES.includes(a.id)).slice(0, 20);
   const choices = [...topList, ...rest];
   dlg.innerHTML = `
-    <h3 style="margin:0 0 8px">Відкрити 2-й додаток поруч</h3>
-    <p class="muted" style="margin-bottom:12px;font-size:13px">Оберіть застосунок для правої половини екрана (Split-Screen):</p>
-    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:50vh;overflow-y:auto">
+    <h3 style="margin:0 0 6px">Додати вікно (Мультиекран до 4 вікон)</h3>
+    <p class="muted" style="margin-bottom:12px;font-size:13px">Зараз відкрито вікон: <b>${curCount || 1}</b> → додасться у сітку <b>${nextCount} вікна</b>${nextCount === 3 ? ' (1 велике + 2 справа)' : nextCount === 4 ? ' (сітка 2×2)' : ' (ліво + право)'}:</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:46vh;overflow-y:auto">
       ${choices.map((a) => `<button type="button" class="glass-btn" data-qsplit="${a.id}" style="height:auto;padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px">
         ${a.icon ? `<img src="data:image/webp;base64,${a.icon}" alt="" style="width:36px;height:36px;border-radius:10px" />` : ''}
         <span style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.name}</span>
       </button>`).join('')}
     </div>
-    <div class="row-actions" style="margin-top:12px;justify-content:flex-end">
+    <div class="row-actions" style="margin-top:12px;justify-content:space-between">
+      <button type="button" class="glass-btn accent" id="qOpenMultiPreset">⊞ Зібрати 2 / 3 / 4 вікна</button>
       <button type="button" class="glass-btn" id="qSplitCancel">Скасувати</button>
     </div>`;
   dlg.showModal();
   dlg.querySelector('#qSplitCancel').onclick = () => dlg.close();
+  dlg.querySelector('#qOpenMultiPreset').onclick = () => { dlg.close(); openPairModal(); };
   dlg.querySelectorAll('[data-qsplit]').forEach((b) => {
     b.onclick = () => {
       dlg.close();
-      runtime.activeSplit = { ratio: 0.55 };
-      sendControl({ cmd: 'add_split_right', package: b.dataset.qsplit, ratio: 0.55 });
+      runtime.activeSplit = { layout: nextCount, ratioX: runtime.activeSplit?.ratioX ?? 0.55, ratioY: runtime.activeSplit?.ratioY ?? 0.50 };
+      sendControl({ cmd: 'add_window', package: b.dataset.qsplit, ratioX: runtime.activeSplit.ratioX, ratioY: runtime.activeSplit.ratioY });
       setStreamView(true);
     };
   });
@@ -1154,29 +1251,72 @@ function openPairModal() {
   if (runtime.apps.length < 2) return showToast('Спочатку підключіть Android-телефон');
   const dlg = $('modalDialog');
   const opts = runtime.apps.map((a) => `<option value="${a.id}">${a.name}</option>`).join('');
-  dlg.innerHTML = `
-    <h3 style="margin:0 0 12px">Створити пару застосунків</h3>
-    <label class="field"><span>Лівий застосунок</span><select id="pairFirst">${opts}</select></label>
-    <label class="field" style="margin-top:10px"><span>Правий застосунок</span><select id="pairSecond">${opts}</select></label>
-    <div class="row-actions" style="margin-top:16px;justify-content:flex-end">
-      <button type="button" class="glass-btn" id="pairCancel">Скасувати</button>
-      <button type="button" class="glass-btn accent" id="pairSave">Додати на екран</button>
-    </div>`;
-  dlg.showModal();
-  dlg.querySelector('#pairSecond').selectedIndex = 1;
-  dlg.querySelector('#pairCancel').onclick = () => dlg.close();
-  dlg.querySelector('#pairSave').onclick = () => {
-    const first = dlg.querySelector('#pairFirst').value;
-    const second = dlg.querySelector('#pairSecond').value;
-    if (first === second) return showToast('Оберіть два різних застосунки');
-    const id = `pair_${Date.now()}`;
-    saved.pairs.push({ id, first, second, ratio: 0.55 });
-    saved.home.push(id);
-    persist();
-    renderHome();
-    dlg.close();
-    showToast('Пару застосунків додано');
+  let selectedLayout = 2;
+
+  const slotLabels = {
+    2: ['Ліве вікно', 'Праве вікно'],
+    3: ['Ліве велике (навігація)', 'Праве верхнє', 'Праве нижнє'],
+    4: ['Верхнє ліве', 'Верхнє праве', 'Нижнє ліве', 'Нижнє праве'],
   };
+
+  const renderForm = () => {
+    const labels = slotLabels[selectedLayout];
+    dlg.innerHTML = `
+      <h3 style="margin:0 0 10px">Створити мультиекран (2 / 3 / 4 вікна)</h3>
+      <div class="layout-picker" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+        <button type="button" class="glass-btn ${selectedLayout === 2 ? 'accent' : ''}" data-mlay="2" style="height:38px;font-size:12.5px">◫ 2 вікна</button>
+        <button type="button" class="glass-btn ${selectedLayout === 3 ? 'accent' : ''}" data-mlay="3" style="height:38px;font-size:12.5px">◧ 3 вікна</button>
+        <button type="button" class="glass-btn ${selectedLayout === 4 ? 'accent' : ''}" data-mlay="4" style="height:38px;font-size:12.5px">⊞ 4 вікна</button>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        ${labels.map((lbl, idx) => `<label class="field"><span>${lbl}</span><select data-mslot="${idx}">${opts}</select></label>`).join('')}
+      </div>
+      <div class="row-actions" style="margin-top:16px;justify-content:space-between">
+        <button type="button" class="glass-btn" id="pairLaunchNow">▶ Запустити зараз</button>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="glass-btn" id="pairCancel">Скасувати</button>
+          <button type="button" class="glass-btn accent" id="pairSave">Додати на екран</button>
+        </div>
+      </div>`;
+
+    const preferred = ['com.waze', 'com.google.android.youtube', 'com.spotify.music', 'org.telegram.messenger'];
+    dlg.querySelectorAll('[data-mslot]').forEach((sel, idx) => {
+      const pref = preferred[idx];
+      if (pref && findApp(pref)) sel.value = pref;
+      else if (sel.options[idx]) sel.selectedIndex = idx;
+    });
+
+    dlg.querySelectorAll('[data-mlay]').forEach((btn) => {
+      btn.onclick = () => { selectedLayout = Number(btn.dataset.mlay); renderForm(); };
+    });
+    const collect = () => Array.from(dlg.querySelectorAll('[data-mslot]'), (s) => s.value);
+    dlg.querySelector('#pairCancel').onclick = () => dlg.close();
+    dlg.querySelector('#pairLaunchNow').onclick = () => {
+      const apps = collect();
+      if (new Set(apps).size < apps.length) return showToast('Оберіть різні застосунки');
+      dlg.close();
+      closeAppDrawer();
+      const rx = apps.length === 4 ? 0.50 : 0.55;
+      runtime.activeSplit = { layout: apps.length, ratioX: rx, ratioY: 0.50 };
+      sendControl({ cmd: 'launch_multi', packages: apps, ratioX: rx, ratioY: 0.50 });
+      setStreamView(true);
+    };
+    dlg.querySelector('#pairSave').onclick = () => {
+      const apps = collect();
+      if (new Set(apps).size < apps.length) return showToast('Оберіть різні застосунки');
+      const id = `multi_${Date.now()}`;
+      const rx = apps.length === 4 ? 0.50 : 0.55;
+      saved.pairs.push({ id, layout: apps.length, apps, first: apps[0], second: apps[1], ratioX: rx, ratioY: 0.50, ratio: rx });
+      saved.home.push(id);
+      persist();
+      renderHome();
+      dlg.close();
+      showToast(`Мультиекран (${apps.length} вікна) додано на екран`);
+    };
+  };
+
+  renderForm();
+  if (!dlg.open) dlg.showModal();
 }
 
 function openWidgetModal() {

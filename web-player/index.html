@@ -23,6 +23,12 @@
         <button type="button" id="btnSplitReset" title="50 / 50">50</button>
       </div>
     </div>
+    <div id="splitDividerH" class="split-divider-h" hidden role="separator" aria-orientation="horizontal" aria-label="Змінити висоту вікон">
+      <div class="split-pill-h">
+        <span class="split-grip-h"></span>
+        <span id="splitRatioBadgeH" class="split-ratio-badge" hidden>50%</span>
+      </div>
+    </div>
 
     <!-- Full-Bleed Tesla Launcher Home -->
     <section id="launcherOverlay" class="launcher-overlay" aria-label="Робочий стіл MangustPro">
@@ -122,7 +128,7 @@
         <div id="dpanelApps" class="drawer-panel">
           <div class="drawer-toolbar">
             <input type="search" id="appSearch" placeholder="Пошук застосунків Android…" autocomplete="off" />
-            <button type="button" id="btnCreatePair" class="glass-btn accent">+ Пара застосунків</button>
+            <button type="button" id="btnCreatePair" class="glass-btn accent">+ Мультиекран (2–4)</button>
             <button type="button" id="btnToggleHomeEdit" class="glass-btn">Редагувати екран</button>
           </div>
           <div id="appsGrid" class="drawer-apps-grid"></div>
@@ -263,9 +269,9 @@
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
           <span>Назад</span>
         </button>
-        <button type="button" data-edge="split" title="Відкрити 2-й додаток поруч">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></svg>
-          <span>2 вікна</span>
+        <button type="button" data-edge="split" title="Додати вікно (2 / 3 / 4 вікна)">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16M12 12h9"/></svg>
+          <span>+ Вікно</span>
         </button>
         <button type="button" data-edge="tasks" title="Відкриті">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
