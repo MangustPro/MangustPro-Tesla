@@ -167,6 +167,10 @@ html, body {
   align-items: center;
   justify-content: center;
 }
+.split-divider-h.quad-mode {
+  justify-content: flex-end;
+  padding-right: 18%;
+}
 .split-divider-h::before {
   content: '';
   position: absolute;

@@ -578,7 +578,7 @@ object ShellDisplayMain {
                 val ry = json.optDouble("ratioY", splitRatioY).coerceIn(0.25, 0.75)
                 splitRatioX = rx
                 splitRatioY = ry
-                applyMultiLayout(rx, ry, changeModes = false)
+                applyMultiLayout(rx, ry, changeModes = true)
                 scheduleKeyframes()
             }
             "list_tasks" -> pushTasksList()
@@ -979,7 +979,7 @@ object ShellDisplayMain {
                 Thread.sleep(350)
                 if (running && multiLayout == clean.size) applyMultiLayout(splitRatioX, splitRatioY, changeModes = true)
                 Thread.sleep(550)
-                if (running && multiLayout == clean.size) applyMultiLayout(splitRatioX, splitRatioY, changeModes = false)
+                if (running && multiLayout == clean.size) applyMultiLayout(splitRatioX, splitRatioY, changeModes = true)
             } catch (_: Exception) {}
         }
         scheduleKeyframes()

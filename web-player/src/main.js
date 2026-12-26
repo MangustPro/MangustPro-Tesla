@@ -446,6 +446,7 @@ function updateSplitDivider() {
         divH.hidden = false;
         divH.style.top = `${pctY}%`;
         divH.style.left = layout === 3 ? `${pctX}%` : '0%';
+        divH.classList.toggle('quad-mode', layout === 4);
       } else {
         divH.hidden = true;
       }
