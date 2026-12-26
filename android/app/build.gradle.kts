@@ -11,8 +11,8 @@ android {
         applicationId = "pro.mangust.tesla"
         minSdk = 32
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.3.3"
+        versionCode = 18
+        versionName = "1.3.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

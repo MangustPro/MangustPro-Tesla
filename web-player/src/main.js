@@ -81,6 +81,7 @@ const runtime = {
   videoHeight: 720,
   phoneBattery: null,
   phoneCharging: false,
+  phoneAppVersion: '',
   shellReady: false,
   pendingLaunchAfterVideo: false,
   apps: [],        // Strictly REAL apps received from the connected Android phone
@@ -143,7 +144,7 @@ const transport = new MangustTransport({
     pairSession.link?.stopPairing();
     closeAppDrawer();
     sendResize();
-    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.6' });
+    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.3.4' });
     showToast('Підключено до вашого Android!');
     renderAll();
   },
@@ -233,6 +234,7 @@ function handleServerJson(msg) {
       }
       break;
     case 'shell_ready':
+      if (msg.appVersion) runtime.phoneAppVersion = msg.appVersion;
       runtime.shellReady = Boolean(msg.ok !== false && msg.displayId > 0);
       if (runtime.shellReady) {
         const dlg = $('modalDialog');
@@ -257,6 +259,7 @@ function handleServerJson(msg) {
       renderHome();
       break;
     case 'diag':
+      if (msg.appVersion) runtime.phoneAppVersion = msg.appVersion;
       runtime.lastDiag = msg;
       break;
     case 'adb_pair_result': {
@@ -371,6 +374,7 @@ function showToast(text) {
 function setStreamView(active) {
   runtime.inStreamView = active;
   document.body.classList.toggle('mode-stream', active);
+  if (!active) closeDrivePanels();
   updateSplitDivider();
 }
 
@@ -611,6 +615,12 @@ function launchShortcut(id) {
   runtime.pendingLaunchAfterVideo = !runtime.shellReady;
   sendControl({ cmd: 'launch_app', package: id });
   setStreamView(true);
+  setTimeout(() => {
+    if (runtime.inStreamView && runtime.connected && runtime.fps === 0) sendControl({ cmd: 'request_keyframe' });
+  }, 750);
+  setTimeout(() => {
+    if (runtime.inStreamView && runtime.connected && runtime.fps === 0) sendControl({ cmd: 'request_keyframe' });
+  }, 1800);
 }
 
 function randomAlphaNum(len = 12) {
@@ -1115,7 +1125,8 @@ function openEdgeMenu() {
   const tel = $('edgeTelemetry');
   if (tel) {
     const bat = runtime.phoneBattery != null ? ` · ${runtime.phoneBattery}%` : '';
-    tel.textContent = `${runtime.connected ? 'P2P' : 'Офлайн'} · ${runtime.fps || 0} FPS${bat}`;
+    const ver = runtime.phoneAppVersion ? ` v${runtime.phoneAppVersion}` : '';
+    tel.textContent = `${runtime.connected ? `P2P${ver}` : 'Офлайн'} · ${runtime.fps || 0} FPS${bat}`;
   }
   $('edgeFavorites').innerHTML = saved.favorites.slice(0, 4).map((id) => {
     const app = findApp(id);
@@ -1555,13 +1566,34 @@ function bindUi() {
   });
   document.querySelectorAll('[data-vcmd]').forEach((btn) => btn.addEventListener('click', () => executeVehicleCommand(btn.dataset.vcmd)));
   $('btnClearNotifs').onclick = () => { runtime.notifications = []; renderNotifications(); };
-  $('btnCarKeyboardSend').onclick = () => {
+  const submitCarText = (withEnter = false) => {
     const val = $('carKeyboardInput').value;
     if (!val) return;
     transport.sendBinary(textCommitPacket(val));
     $('carKeyboardInput').value = '';
-    showToast('Текст передано на Android');
+    if (withEnter) {
+      setTimeout(() => transport.sendBinary(androidKeyPacket(2, 66)), 150);
+      showToast('Передано та натиснуто Пошук ↵');
+    } else {
+      showToast('Текст передано на Android');
+    }
   };
+  $('btnCarKeyboardSend').onclick = () => submitCarText(false);
+  $('btnCarKeyboardSearch')?.addEventListener('click', () => submitCarText(true));
+  $('carKeyboardInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      submitCarText(true);
+    }
+  });
+  document.querySelectorAll('[data-quick-text]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const txt = btn.dataset.quickText;
+      if (!txt) return;
+      transport.sendBinary(textCommitPacket(txt));
+      showToast(`Вставлено: «${txt}»`);
+    });
+  });
   document.querySelectorAll('[data-key]').forEach((btn) => btn.addEventListener('click', () => {
     const kc = mapDomKeyToAndroid(btn.dataset.key);
     if (kc) transport.sendBinary(androidKeyPacket(2, kc));

@@ -477,7 +477,8 @@ class LocalAdbClient(context: Context) {
         activeShellStream = null
 
         val apkPath = appContext.applicationInfo.sourceDir.replace("'", "'\"'\"'")
-        val cmd = "CLASSPATH='$apkPath' exec app_process / pro.mangust.tesla.shell.ShellDisplayMain " +
+        val cmd = "pkill -f pro.mangust.tesla.shell.ShellDisplayMain 2>/dev/null || true; " +
+            "CLASSPATH='$apkPath' exec app_process / pro.mangust.tesla.shell.ShellDisplayMain " +
             "$tcpPort $token $width $height $dpi ${if (hevc) 1 else 0} $bitrateMbps 2>&1"
         DiagnosticsLog.log("LocalAdb", "Spawning privileged ShellDisplayMain via libadb on UID 2000 (127.0.0.1:$tcpPort)")
 

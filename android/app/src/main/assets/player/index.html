@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer" />
   <title>MangustPro · Web Player</title>
   <link rel="icon" href="./brand.svg" type="image/svg+xml" />
-  <script type="module" crossorigin src="./assets/index-CJrWNjXh.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-k34_fdj8.css">
+  <script type="module" crossorigin src="./assets/index-DWQGkUg3.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DMapD230.css">
 </head>
 <body class="state-disconnected">
   <main id="screen" aria-label="Екран MangustPro">
@@ -278,7 +278,7 @@
     <aside id="edgeMenu" class="edge-menu" hidden aria-label="Швидке меню">
       <div id="edgeTelemetry" class="edge-telemetry">P2P · — FPS</div>
       <div class="edge-actions">
-        <button type="button" data-edge="home" title="Додому">
+        <button type="button" data-edge="home" id="btnEdgeHome" title="Додому">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/></svg>
           <span>Додому</span>
         </button>
@@ -417,15 +417,27 @@
 
       <section class="drive-card" data-drive-panel="keyboard" hidden>
         <h2>Клавіатура авто</h2>
-        <p class="muted">Текст миттєво передається в активне поле Android.</p>
+        <p class="muted">Підтримує українську та латиницю (працює у Waze, YouTube, Telegram без зміни клавіатури телефона).</p>
         <div class="kbd-row">
-          <input type="text" id="carKeyboardInput" placeholder="Введіть текст…" autocomplete="off" />
-          <button type="button" id="btnCarKeyboardSend" class="glass-btn accent">Надіслати</button>
+          <input type="text" id="carKeyboardInput" placeholder="Введіть адресу або запит…" autocomplete="off" />
         </div>
         <div class="row-actions">
-          <button type="button" data-key="Enter" class="glass-btn">Enter ↵</button>
-          <button type="button" data-key="Backspace" class="glass-btn">⌫</button>
-          <button type="button" data-key="Escape" class="glass-btn">Esc</button>
+          <button type="button" id="btnCarKeyboardSend" class="glass-btn accent" style="flex:1;height:46px">Надіслати</button>
+          <button type="button" id="btnCarKeyboardSearch" class="glass-btn" style="flex:1;height:46px">Пошук ↵</button>
+        </div>
+        <div class="kbd-chips">
+          <button type="button" class="kbd-chip" data-quick-text="Дім">Дім</button>
+          <button type="button" class="kbd-chip" data-quick-text="Робота">Робота</button>
+          <button type="button" class="kbd-chip" data-quick-text="Заправка">Заправка</button>
+          <button type="button" class="kbd-chip" data-quick-text="Кава">Кава</button>
+          <button type="button" class="kbd-chip" data-quick-text="Паркінг">Паркінг</button>
+          <button type="button" class="kbd-chip" data-quick-text="Київ">Київ</button>
+        </div>
+        <div class="row-actions">
+          <button type="button" data-key="Enter" class="glass-btn" style="flex:1;height:44px">Enter ↵</button>
+          <button type="button" data-key="Space" class="glass-btn" style="flex:1;height:44px">Пробіл</button>
+          <button type="button" data-key="Backspace" class="glass-btn" style="flex:1;height:44px">⌫</button>
+          <button type="button" data-key="Escape" class="glass-btn" style="height:44px">Esc</button>
         </div>
       </section>
     </aside>

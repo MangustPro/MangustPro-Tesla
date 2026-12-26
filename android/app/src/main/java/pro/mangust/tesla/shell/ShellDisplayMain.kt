@@ -3,7 +3,11 @@ package pro.mangust.tesla.shell
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ActivityOptions
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.AttributionSource
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -69,6 +73,7 @@ object ShellDisplayMain {
     @Volatile private var lastError: String = ""
     @Volatile private var lastCodecConfigPacket: ByteArray? = null
     @Volatile private var hadActiveTaskOnDisplay: Boolean = false
+    @Volatile private var consecutiveEmptyChecks: Int = 0
     @Volatile private var lastLaunchAtMs: Long = 0L
     @Volatile private var cachedAtm: Any? = null
     @Volatile private var multiLayout: Int = 1 // 1 = fullscreen, 2 = 1+1, 3 = 1+2, 4 = 2x2
@@ -335,10 +340,11 @@ object ShellDisplayMain {
         pushConfigAndKeyframe()
         thread(name = "MangustKeyPulse", isDaemon = true) {
             try {
-                Thread.sleep(200)
-                if (running) pushConfigAndKeyframe()
-                Thread.sleep(450)
-                if (running) pushConfigAndKeyframe()
+                for (delayMs in longArrayOf(200L, 450L, 750L, 1100L)) {
+                    Thread.sleep(delayMs)
+                    if (!running) break
+                    pushConfigAndKeyframe()
+                }
             } catch (_: Exception) {}
         }
     }
@@ -490,6 +496,10 @@ object ShellDisplayMain {
                     scheduleEmptyDisplayCheck()
                 }
             }
+            type == Protocol.TEXT_COMMIT && data.size > 1 -> {
+                val text = String(data, 1, data.size - 1, StandardCharsets.UTF_8)
+                injectUnicodeText(text)
+            }
             type == Protocol.CONTROL_JSON && data.size > 1 -> {
                 handleShellCommand(JSONObject(String(data, 1, data.size - 1, StandardCharsets.UTF_8)))
             }
@@ -503,8 +513,10 @@ object ShellDisplayMain {
                 val pkg = json.optString("package")
                 if (pkg.isNotBlank() && displayId > 0) {
                     lastLaunchAtMs = System.currentTimeMillis()
+                    consecutiveEmptyChecks = 0
                     clearMultiState()
                     launchOrMoveAppToDisplay(pkg, freeform = false)
+                    lastLaunchAtMs = System.currentTimeMillis()
                     hadActiveTaskOnDisplay = true
                     sendMultiState()
                     scheduleKeyframes()
@@ -902,8 +914,16 @@ object ShellDisplayMain {
             ?: allTasks.firstOrNull { it.packageName == pkg }
 
         if (existing != null) {
+            if (existing.taskDisplayId != displayId) {
+                try {
+                    val atm = getAtm()
+                    val atmCls = Class.forName("android.app.IActivityTaskManager")
+                    atmCls.getMethod("moveRootTaskToDisplay", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                        .invoke(atm, existing.taskId, displayId)
+                } catch (_: Throwable) {}
+            }
             bringTaskToDisplayFront(existing.taskId, freeform = freeform, bounds = bounds)
-            Thread.sleep(160)
+            Thread.sleep(220)
             val moved = queryTasks(ourDisplayOnly = true).firstOrNull { it.packageName == pkg }
             if (moved != null) {
                 if (!freeform) {
@@ -921,6 +941,7 @@ object ShellDisplayMain {
                 "am", "start",
                 "--display", "$displayId",
                 "--windowingMode", "$winMode",
+                "--activity-bring-to-front",
                 "-a", "android.intent.action.MAIN",
                 "-c", "android.intent.category.LAUNCHER",
                 "-f", "0x10200000",
@@ -938,8 +959,8 @@ object ShellDisplayMain {
             )
         }
 
-        // Wait briefly for the launched task to appear on displayId
-        for (i in 0 until 12) {
+        // Wait up to 2.2s for cold-starting apps (Waze/YouTube/Maps) to attach to displayId
+        for (i in 0 until 22) {
             val found = queryTasks(ourDisplayOnly = true).firstOrNull { it.packageName == pkg }
             if (found != null) {
                 if (!freeform) {
@@ -1070,14 +1091,19 @@ object ShellDisplayMain {
 
     private fun checkEmptyDisplayNow() {
         if (!running || displayId <= 0 || !hadActiveTaskOnDisplay) return
-        if (System.currentTimeMillis() - lastLaunchAtMs < 3500L) return
+        if (System.currentTimeMillis() - lastLaunchAtMs < 6500L) return
         val onOurs = queryTasks(ourDisplayOnly = true)
         val anyVisible = onOurs.any { it.isVisible }
         if (onOurs.isEmpty() || !anyVisible) {
+            consecutiveEmptyChecks++
+            if (consecutiveEmptyChecks < 2) return
+            consecutiveEmptyChecks = 0
             hadActiveTaskOnDisplay = false
             clearMultiState()
             pushTasksList()
             sendFrame(Protocol.encodeServerJson(JSONObject().put("type", "display_empty")))
+        } else {
+            consecutiveEmptyChecks = 0
         }
     }
 
@@ -1208,6 +1234,85 @@ object ShellDisplayMain {
         text
     } catch (_: Exception) { "" }
 
+    @SuppressLint("NewApi")
+    private fun createAttributedShellContext(): Context {
+        val base = getShellContext()
+        return object : ContextWrapper(base) {
+            override fun getPackageName(): String = "com.android.shell"
+            override fun getOpPackageName(): String = "com.android.shell"
+            override fun getAttributionSource(): AttributionSource {
+                return if (Build.VERSION.SDK_INT >= 31) {
+                    AttributionSource.Builder(android.os.Process.myUid())
+                        .setPackageName("com.android.shell")
+                        .build()
+                } else {
+                    super.getAttributionSource()
+                }
+            }
+        }
+    }
+
+    /**
+     * Injects full Unicode text (including Ukrainian Cyrillic like "Київ Хрещатик") directly onto
+     * `displayId` without requiring a custom IME on the phone (scrcpy clipboard + KEYCODE_PASTE method).
+     */
+    private fun injectUnicodeText(text: String) {
+        if (text.isEmpty() || displayId <= 0) return
+        val isSimpleAscii = text.all { it.code in 0x21..0x7E && it !in "'\"\\`$;&|<>()[]{}" }
+        if (isSimpleAscii) {
+            execArgs("input", "-d", "$displayId", "text", text)
+            return
+        }
+        var copied = false
+        try {
+            val ctx = createAttributedShellContext()
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("mangust", text))
+                copied = true
+            }
+        } catch (t: Throwable) {
+            System.err.println("MangustShell clipboard note: ${unwrap(t).message}")
+        }
+        if (!copied) {
+            try {
+                val cmCls = Class.forName("android.content.IClipboard\$Stub")
+                val smCls = Class.forName("android.os.ServiceManager")
+                val binder = smCls.getMethod("getService", String::class.java).invoke(null, "clipboard")
+                if (binder != null) {
+                    val iclip = cmCls.getMethod("asInterface", android.os.IBinder::class.java).invoke(null, binder)
+                    val clip = ClipData.newPlainText("mangust", text)
+                    val m = iclip.javaClass.methods.firstOrNull { it.name == "setPrimaryClip" }
+                    if (m != null) {
+                        val params = m.parameterTypes
+                        val args = Array<Any?>(params.size) { idx ->
+                            when {
+                                idx == 0 -> clip
+                                params[idx] == String::class.java && idx == 1 -> "com.android.shell"
+                                params[idx] == String::class.java -> null
+                                params[idx] == Int::class.javaPrimitiveType -> 0
+                                else -> null
+                            }
+                        }
+                        m.invoke(iclip, *args)
+                        copied = true
+                    }
+                }
+            } catch (t: Throwable) {
+                System.err.println("MangustShell IClipboard fallback note: ${unwrap(t).message}")
+            }
+        }
+        if (copied) {
+            Thread.sleep(60)
+            val now = SystemClock.uptimeMillis()
+            injectKey(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_PASTE, 0))
+            injectKey(KeyEvent(now, now + 20, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PASTE, 0))
+        } else {
+            val asciiSafe = text.replace(" ", "%s")
+            execArgs("input", "-d", "$displayId", "text", asciiSafe)
+        }
+    }
+
     @SuppressLint("MissingPermission", "NewApi")
     private fun startRemoteSubmixAudio(useOpus: Boolean) {
         stopRemoteSubmixAudio()
@@ -1221,40 +1326,69 @@ object ShellDisplayMain {
                 .setEncoding(encoding)
                 .build()
             val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelMask, encoding).coerceAtLeast(3840)
+            val shellCtx = createAttributedShellContext()
+            val errors = mutableListOf<String>()
 
-            // Android 13-16 scrcpy technique: AudioAttributes.Builder.setInternalCapturePreset(REMOTE_SUBMIX)
-            // + Builder.setContext(shellContext) works under UID 2000 where setAudioSource(8) throws on Android 15.
-            fun tryBuildRecorder(useInternalPreset: Boolean): AudioRecord? = try {
-                val rb = AudioRecord.Builder()
-                    .setAudioFormat(fmt)
-                    .setBufferSizeInBytes(minBuf * 8)
-                try {
-                    AudioRecord.Builder::class.java
-                        .getMethod("setContext", Context::class.java)
-                        .invoke(rb, getShellContext())
-                } catch (_: Throwable) {}
-                if (useInternalPreset) {
-                    val ab = android.media.AudioAttributes.Builder()
-                    android.media.AudioAttributes.Builder::class.java
-                        .getMethod("setInternalCapturePreset", Int::class.javaPrimitiveType)
-                        .invoke(ab, MediaRecorder.AudioSource.REMOTE_SUBMIX)
-                    AudioRecord.Builder::class.java
-                        .getMethod("setAudioAttributes", android.media.AudioAttributes::class.java)
-                        .invoke(rb, ab.build())
-                } else {
-                    rb.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
+            // Android 13-16 scrcpy technique: attributed FakeShellContext (UID 2000 + com.android.shell)
+            // + AudioAttributes.Builder.setInternalCapturePreset(REMOTE_SUBMIX).
+            fun tryBuildRecorder(mode: Int): AudioRecord? = try {
+                val r = when (mode) {
+                    0 -> {
+                        val rb = AudioRecord.Builder()
+                            .setAudioFormat(fmt)
+                            .setBufferSizeInBytes(minBuf * 8)
+                        try {
+                            AudioRecord.Builder::class.java
+                                .getMethod("setContext", Context::class.java)
+                                .invoke(rb, shellCtx)
+                        } catch (_: Throwable) {}
+                        val ab = android.media.AudioAttributes.Builder()
+                        android.media.AudioAttributes.Builder::class.java
+                            .getMethod("setInternalCapturePreset", Int::class.javaPrimitiveType)
+                            .invoke(ab, MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                        AudioRecord.Builder::class.java
+                            .getMethod("setAudioAttributes", android.media.AudioAttributes::class.java)
+                            .invoke(rb, ab.build())
+                        rb.build()
+                    }
+                    1 -> {
+                        val rb = AudioRecord.Builder()
+                            .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                            .setAudioFormat(fmt)
+                            .setBufferSizeInBytes(minBuf * 8)
+                        try {
+                            AudioRecord.Builder::class.java
+                                .getMethod("setContext", Context::class.java)
+                                .invoke(rb, shellCtx)
+                        } catch (_: Throwable) {}
+                        rb.build()
+                    }
+                    else -> AudioRecord(
+                        MediaRecorder.AudioSource.REMOTE_SUBMIX,
+                        sampleRate,
+                        channelMask,
+                        encoding,
+                        minBuf * 8
+                    )
                 }
-                val r = rb.build()
-                if (r.state == AudioRecord.STATE_INITIALIZED) r else { r.release(); null }
-            } catch (_: Throwable) {
+                if (r.state == AudioRecord.STATE_INITIALIZED) r else {
+                    errors.add("m$mode:uninit")
+                    r.release()
+                    null
+                }
+            } catch (t: Throwable) {
+                errors.add("m$mode:${unwrap(t).message ?: unwrap(t).javaClass.simpleName}")
                 null
             }
 
-            val rec = tryBuildRecorder(useInternalPreset = true)
-                ?: tryBuildRecorder(useInternalPreset = false)
+            val rec = tryBuildRecorder(0) ?: tryBuildRecorder(1) ?: tryBuildRecorder(2)
             if (rec == null) {
+                val detail = errors.joinToString("; ").take(140)
+                System.err.println("MangustShell audio capture unavailable: $detail")
                 sendFrame(Protocol.encodeServerJson(JSONObject().apply {
-                    put("type", "audio_status"); put("active", false); put("message", "REMOTE_SUBMIX недоступний — використовуйте Bluetooth авто")
+                    put("type", "audio_status")
+                    put("active", false)
+                    put("message", "Звук авто працює через Bluetooth Tesla (Android 15 обмежив REMOTE_SUBMIX: $detail)")
                 }))
                 return
             }

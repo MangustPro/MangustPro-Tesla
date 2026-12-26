@@ -248,6 +248,7 @@ class StreamingService : Service() {
             put("type", "shell_ready")
             put("ok", shellClient.active)
             put("displayId", if (shellClient.active) 1 else 0)
+            put("appVersion", pro.mangust.tesla.data.AppUpdater.currentVersionName(this@StreamingService))
         }))
         if (shellClient.active) {
             shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "request_keyframe")))
@@ -306,7 +307,12 @@ class StreamingService : Service() {
                 else RemoteKeyboardService.instance?.sendKey(action, keyCode)
             }
             type == Protocol.TEXT_COMMIT && data.size > 1 -> {
-                RemoteKeyboardService.instance?.commitText(String(data, 1, data.size - 1, StandardCharsets.UTF_8))
+                val ime = RemoteKeyboardService.instance
+                if (ime != null) {
+                    ime.commitText(String(data, 1, data.size - 1, StandardCharsets.UTF_8))
+                } else if (shellClient.active) {
+                    shellClient.sendToShell(data)
+                }
             }
             type == Protocol.LOCATION && data.size >= 41 && settings.locationBridge -> {
                 locationBridge.push(
@@ -382,6 +388,7 @@ class StreamingService : Service() {
             "get_diag" -> {
                 client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
                     put("type", "diag")
+                    put("appVersion", pro.mangust.tesla.data.AppUpdater.currentVersionName(this@StreamingService))
                     put("status", statusMessage)
                     put("p2p", getP2pStatus())
                     put("shellActive", shellClient.active)

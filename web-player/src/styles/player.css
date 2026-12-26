@@ -1075,14 +1075,31 @@ body.mode-stream .launcher-overlay {
 .kbd-row { display: flex; gap: 8px; }
 .kbd-row input {
   flex: 1;
-  height: 42px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: rgba(0, 0, 0, 0.35);
+  height: 50px;
+  border-radius: 14px;
+  border: 1px solid var(--border-strong);
+  background: rgba(0, 0, 0, 0.42);
   color: #fff;
-  padding: 0 12px;
-  font-size: 14px;
+  padding: 0 14px;
+  font-size: 16px;
 }
+.kbd-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.kbd-chip {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.kbd-chip:hover { background: rgba(255, 255, 255, 0.16); }
 
 /* Floating Music & Low Battery */
 .floating-music {
