@@ -1221,20 +1221,40 @@ object ShellDisplayMain {
                 .setEncoding(encoding)
                 .build()
             val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelMask, encoding).coerceAtLeast(3840)
-            val recBuilder = AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
-                .setAudioFormat(fmt)
-                .setBufferSizeInBytes(minBuf * 8)
-            try {
-                AudioRecord.Builder::class.java
-                    .getMethod("setContext", Context::class.java)
-                    .invoke(recBuilder, getShellContext())
-            } catch (_: Throwable) {}
-            val rec = recBuilder.build()
-            if (rec.state != AudioRecord.STATE_INITIALIZED) {
-                rec.release()
+
+            // Android 13-16 scrcpy technique: AudioAttributes.Builder.setInternalCapturePreset(REMOTE_SUBMIX)
+            // + Builder.setContext(shellContext) works under UID 2000 where setAudioSource(8) throws on Android 15.
+            fun tryBuildRecorder(useInternalPreset: Boolean): AudioRecord? = try {
+                val rb = AudioRecord.Builder()
+                    .setAudioFormat(fmt)
+                    .setBufferSizeInBytes(minBuf * 8)
+                try {
+                    AudioRecord.Builder::class.java
+                        .getMethod("setContext", Context::class.java)
+                        .invoke(rb, getShellContext())
+                } catch (_: Throwable) {}
+                if (useInternalPreset) {
+                    val ab = android.media.AudioAttributes.Builder()
+                    android.media.AudioAttributes.Builder::class.java
+                        .getMethod("setInternalCapturePreset", Int::class.javaPrimitiveType)
+                        .invoke(ab, MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                    AudioRecord.Builder::class.java
+                        .getMethod("setAudioAttributes", android.media.AudioAttributes::class.java)
+                        .invoke(rb, ab.build())
+                } else {
+                    rb.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                }
+                val r = rb.build()
+                if (r.state == AudioRecord.STATE_INITIALIZED) r else { r.release(); null }
+            } catch (_: Throwable) {
+                null
+            }
+
+            val rec = tryBuildRecorder(useInternalPreset = true)
+                ?: tryBuildRecorder(useInternalPreset = false)
+            if (rec == null) {
                 sendFrame(Protocol.encodeServerJson(JSONObject().apply {
-                    put("type", "audio_status"); put("active", false); put("message", "REMOTE_SUBMIX недоступний на цій прошивці")
+                    put("type", "audio_status"); put("active", false); put("message", "REMOTE_SUBMIX недоступний — використовуйте Bluetooth авто")
                 }))
                 return
             }

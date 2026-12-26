@@ -1,23 +1,4 @@
 services:
-  redroid:
-    image: redroid/redroid:14.0.0-latest
-    container_name: mangustpro-android
-    restart: unless-stopped
-    privileged: true
-    network_mode: host
-    volumes:
-      - ./android-data:/data
-    command:
-      - androidboot.redroid_width=1280
-      - androidboot.redroid_height=720
-      - androidboot.redroid_dpi=200
-      - androidboot.redroid_fps=60
-      - androidboot.redroid_gpu_mode=guest
-      - ro.product.model=MangustPro Cloud
-      - ro.product.manufacturer=MangustPro
-      - ro.secure=0
-      - ro.adb.secure=0
-
   coturn:
     image: coturn/coturn:latest
     container_name: mangustpro-turn
@@ -29,7 +10,7 @@ services:
       - --realm=mangustpro.cloud
       - --listening-port=3478
       - --min-port=49152
-      - --max-port=49352
+      - --max-port=49552
       - --external-ip=${PUBLIC_IP}
       - --lt-cred-mech
       - --user=${TURN_USER}:${TURN_PASS}

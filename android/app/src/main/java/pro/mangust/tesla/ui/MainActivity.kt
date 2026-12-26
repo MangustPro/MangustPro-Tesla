@@ -134,10 +134,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleDeepLink(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme == "mangustpro" && data.host == "pair") {
-            val code = data.getQueryParameter("code")?.filter { it.isDigit() } ?: ""
-            if (code.length == 6) {
-                bridge.pairBrowserCode(code)
+        if (data.scheme != "mangustpro") return
+        when (data.host) {
+            "pair" -> {
+                val code = data.getQueryParameter("code")?.filter { it.isDigit() } ?: ""
+                if (code.length == 6) {
+                    bridge.pairBrowserCode(code)
+                }
+            }
+            "config" -> {
+                val turn = data.getQueryParameter("turn")?.trim()
+                if (!turn.isNullOrBlank()) {
+                    settings.turnServerUrl = turn
+                    DiagnosticsLog.log("Config", "Configured custom TURN server via deep link")
+                }
+                val start = data.getQueryParameter("autostart")
+                if (start == "1" && !StreamingService.isRunning) {
+                    bridge.startStreaming()
+                }
             }
         }
     }

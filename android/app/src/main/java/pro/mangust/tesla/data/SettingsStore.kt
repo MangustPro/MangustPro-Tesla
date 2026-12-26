@@ -193,6 +193,10 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt("adbTcpPort", 0)
         set(v) = prefs.edit().putInt("adbTcpPort", v).apply()
 
+    var turnServerUrl: String
+        get() = prefs.getString("turnServerUrl", "") ?: ""
+        set(v) = prefs.edit().putString("turnServerUrl", v.trim()).apply()
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("hevc", hevc)
         put("legacyVideo", legacyVideo)

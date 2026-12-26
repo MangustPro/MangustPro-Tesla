@@ -414,7 +414,9 @@ class DirectSignalingClient(
         liveStatus = "Запит браузера · створення P2P…"
         offerExec.execute {
             val localIps = collectLocalIpv4Csv()
-            val stunCsv = if (stunResolved) cachedStunCsv else resolveStunCsvOnce()
+            val baseStun = if (stunResolved) cachedStunCsv else resolveStunCsvOnce()
+            val turnUrl = settings.turnServerUrl.trim()
+            val stunCsv = listOf(baseStun, turnUrl).filter { it.isNotBlank() }.joinToString(",")
             val respStr = NativeRtcBridge.nativeHandleOffer(sessionId, offerSdp, localIps, stunCsv)
             try {
                 val resp = JSONObject(respStr)

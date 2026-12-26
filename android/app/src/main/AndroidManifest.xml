@@ -71,6 +71,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mangustpro" android:host="pair" />
+                <data android:scheme="mangustpro" android:host="config" />
             </intent-filter>
         </activity>
 
