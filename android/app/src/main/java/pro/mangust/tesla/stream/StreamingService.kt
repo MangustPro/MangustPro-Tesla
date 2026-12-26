@@ -315,7 +315,7 @@ class StreamingService : Service() {
 
     private fun handleControlJson(client: StreamClient, rawPacket: ByteArray, json: JSONObject) {
         val cmd = json.optString("cmd")
-        if (cmd in setOf("request_keyframe", "launch_app", "launch_pair", "split_resize", "list_tasks", "focus_task", "close_task", "close_all_tasks")) {
+        if (cmd in setOf("request_keyframe", "launch_app", "launch_pair", "add_split_right", "swap_split", "split_resize", "list_tasks", "focus_task", "close_task", "close_all_tasks")) {
             if (shellClient.active) {
                 shellClient.sendToShell(rawPacket)
                 if (cmd == "launch_pair") {

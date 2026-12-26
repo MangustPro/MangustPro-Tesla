@@ -57,27 +57,101 @@ html, body {
   background: #000;
 }
 
-/* Split-screen divider */
+/* Smart Split-screen divider with tactile glass pill & quick-action controls */
 .split-divider {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 50%;
-  width: 24px;
-  margin-left: -12px;
-  z-index: 25;
+  left: 55%;
+  width: 26px;
+  margin-left: -13px;
+  z-index: 26;
   cursor: col-resize;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.split-divider::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+.split-divider.dragging::before {
+  background: rgba(96, 165, 250, 0.9);
+  width: 3px;
+}
+.split-pill {
+  position: relative;
+  z-index: 2;
+  width: 16px;
+  height: 76px;
+  border-radius: 999px;
+  background: rgba(22, 27, 42, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65);
   display: flex;
   align-items: center;
   justify-content: center;
+  transition: transform 0.14s ease, border-color 0.14s ease;
 }
-.split-handle {
-  width: 5px;
-  height: 76px;
+.split-divider:hover .split-pill,
+.split-divider.dragging .split-pill {
+  transform: scale(1.08);
+  border-color: rgba(255, 255, 255, 0.8);
+}
+.split-grip {
+  width: 4px;
+  height: 32px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.7);
-  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  background: rgba(255, 255, 255, 0.82);
 }
+.split-ratio-badge {
+  position: absolute;
+  top: -34px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.split-quick-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+.split-divider:hover .split-quick-bar { opacity: 1; }
+.split-quick-bar button {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(18, 22, 34, 0.88);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.split-quick-bar button:hover { background: rgba(59, 130, 246, 0.85); }
 
 /* Launcher Full-Bleed Overlay */
 .launcher-overlay {
@@ -115,6 +189,8 @@ body.mode-stream .launcher-overlay {
 .wallpaper-layer.theme-midnight { filter: hue-rotate(-35deg) saturate(1.15); }
 .wallpaper-layer.theme-ember { filter: hue-rotate(42deg) saturate(1.1); }
 .wallpaper-layer.theme-forest { filter: hue-rotate(-115deg) saturate(0.95); }
+.wallpaper-layer.theme-obsidian { filter: saturate(0.15) brightness(0.68); }
+.wallpaper-layer.theme-neon { filter: hue-rotate(-68deg) saturate(1.45) contrast(1.08); }
 
 /* Minimal Top Status Bar */
 .status-bar {
@@ -293,7 +369,33 @@ body.mode-stream .launcher-overlay {
   transition: width 0.3s ease;
 }
 
-/* Tesla 2x2 Action Tiles inside Tesla Widget */
+/* Upgraded Tesla Visual Widget (Top-Down Car Silhouette + Flanked Controls) */
+.tesla-bat-pill {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #86efac;
+  background: rgba(94, 227, 151, 0.14);
+  border: 1px solid rgba(94, 227, 151, 0.25);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.tesla-visual-grid {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+.tesla-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tesla-car-art {
+  display: grid;
+  place-items: center;
+  padding: 2px 4px;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.5));
+}
 .tesla-tiles {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -304,13 +406,13 @@ body.mode-stream .launcher-overlay {
   background: var(--glass-tile);
   color: var(--text);
   border-radius: 15px;
-  padding: 10px 6px;
+  padding: 10px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
   transition: background 0.14s ease, transform 0.12s ease;
@@ -743,6 +845,23 @@ body.mode-stream .launcher-overlay {
   gap: 12px;
 }
 .task-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.task-focus-btn {
+  background: rgba(59, 130, 246, 0.22);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #e0f2fe;
+}
+.task-focus-btn:hover { background: rgba(59, 130, 246, 0.36); }
+.edge-telemetry {
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+  color: #86efac;
+  background: rgba(94, 227, 151, 0.12);
+  border: 1px solid rgba(94, 227, 151, 0.22);
+  border-radius: 10px;
+  padding: 4px 4px;
+  line-height: 1.25;
+}
 
 /* Edge Slide-out Menu & Drive Tools Drawer */
 .drive-backdrop {
@@ -984,19 +1103,20 @@ body.drawer-open .laptop-pill-wrap {
 
 .mp-toast {
   position: fixed;
-  bottom: 24px;
+  top: 52px;
   left: 50%;
-  transform: translateX(-50%) translateY(18px);
+  transform: translateX(-50%) translateY(-14px);
   opacity: 0;
   pointer-events: none;
   z-index: 80;
   background: rgba(22, 27, 40, 0.94);
   border: 1px solid var(--border);
   color: #fff;
-  padding: 11px 20px;
+  padding: 10px 20px;
   border-radius: 999px;
   font-size: 13.5px;
   font-weight: 500;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   transition: opacity 0.2s, transform 0.2s;
 }
 .mp-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }

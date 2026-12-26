@@ -7,15 +7,22 @@
   <meta name="referrer" content="no-referrer" />
   <title>MangustPro · Web Player</title>
   <link rel="icon" href="./brand.svg" type="image/svg+xml" />
-  <script type="module" crossorigin src="./assets/index-Cady_YML.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CRYaJIDv.css">
+  <script type="module" crossorigin src="./assets/index-BHrfxu9g.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CVYm-2Sc.css">
 </head>
 <body class="state-disconnected">
   <main id="screen" aria-label="Екран MangustPro">
     <!-- Live Android Virtual Display Video Surface -->
     <canvas id="streamCanvas" aria-label="Віртуальний дисплей Android"></canvas>
     <div id="splitDivider" class="split-divider" hidden role="separator" aria-orientation="vertical" aria-label="Змінити пропорції вікон">
-      <span class="split-handle"></span>
+      <div class="split-pill">
+        <span class="split-grip"></span>
+        <span id="splitRatioBadge" class="split-ratio-badge" hidden>55%</span>
+      </div>
+      <div class="split-quick-bar">
+        <button type="button" id="btnSplitSwap" title="Поміняти місцями (ліво ↔ право)">⇄</button>
+        <button type="button" id="btnSplitReset" title="50 / 50">50</button>
+      </div>
     </div>
 
     <!-- Full-Bleed Tesla Launcher Home -->
@@ -200,6 +207,8 @@
                 <button type="button" class="wall-swatch" data-wall="midnight" style="background:linear-gradient(135deg,#09111f,#17375e,#0f172a)">Океан</button>
                 <button type="button" class="wall-swatch" data-wall="ember" style="background:linear-gradient(135deg,#181018,#6b2538,#23192d)">Карбон</button>
                 <button type="button" class="wall-swatch" data-wall="forest" style="background:linear-gradient(135deg,#0c1816,#1b4338,#111d24)">Смарагд</button>
+                <button type="button" class="wall-swatch" data-wall="obsidian" style="background:linear-gradient(135deg,#090b10,#171b26,#0d1018)">Обсидіан</button>
+                <button type="button" class="wall-swatch" data-wall="neon" style="background:linear-gradient(135deg,#120d26,#2d1f5e,#164666)">Неон</button>
               </div>
             </article>
 
@@ -245,6 +254,7 @@
 
     <!-- Sleek Frosted Edge Slide-out Menu -->
     <aside id="edgeMenu" class="edge-menu" hidden aria-label="Швидке меню">
+      <div id="edgeTelemetry" class="edge-telemetry">P2P · — FPS</div>
       <div class="edge-actions">
         <button type="button" data-edge="home" title="Додому">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/></svg>
@@ -253,6 +263,10 @@
         <button type="button" data-edge="back" title="Назад">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m15 18-6-6 6-6"/></svg>
           <span>Назад</span>
+        </button>
+        <button type="button" data-edge="split" title="Відкрити 2-й додаток поруч">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 4v16"/></svg>
+          <span>2 вікна</span>
         </button>
         <button type="button" data-edge="tasks" title="Відкриті">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>

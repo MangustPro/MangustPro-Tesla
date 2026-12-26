@@ -425,20 +425,52 @@ function updateSplitDivider() {
 
 function setupSplitDivider() {
   const div = $('splitDivider');
+  const badge = $('splitRatioBadge');
   let dragging = false;
-  div.addEventListener('pointerdown', (e) => { dragging = true; div.setPointerCapture(e.pointerId); });
+  div.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    dragging = true;
+    div.classList.add('dragging');
+    if (badge) badge.hidden = false;
+    div.setPointerCapture(e.pointerId);
+  });
   div.addEventListener('pointermove', (e) => {
     if (!dragging) return;
     const rect = $('screen').getBoundingClientRect();
     const ratio = Math.max(0.25, Math.min(0.75, (e.clientX - rect.left) / rect.width));
     runtime.activeSplit = { ratio };
-    div.style.left = `${Math.round(ratio * 100)}%`;
+    const pct = Math.round(ratio * 100);
+    div.style.left = `${pct}%`;
+    if (badge) badge.textContent = `${pct}%`;
   });
-  div.addEventListener('pointerup', () => {
+  const endDrag = () => {
     if (!dragging) return;
     dragging = false;
+    div.classList.remove('dragging');
+    if (badge) badge.hidden = true;
     sendControl({ cmd: 'split_resize', ratio: runtime.activeSplit?.ratio || 0.5 });
+  };
+  div.addEventListener('pointerup', endDrag);
+  div.addEventListener('pointercancel', endDrag);
+  div.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button')) return;
+    runtime.activeSplit = { ratio: 0.5 };
+    div.style.left = '50%';
+    sendControl({ cmd: 'split_resize', ratio: 0.5 });
   });
+  const swapBtn = $('btnSplitSwap');
+  if (swapBtn) swapBtn.onclick = (e) => {
+    e.stopPropagation();
+    sendControl({ cmd: 'swap_split' });
+    showToast('Вікна поміняно місцями');
+  };
+  const resetBtn = $('btnSplitReset');
+  if (resetBtn) resetBtn.onclick = (e) => {
+    e.stopPropagation();
+    runtime.activeSplit = { ratio: 0.5 };
+    div.style.left = '50%';
+    sendControl({ cmd: 'split_resize', ratio: 0.5 });
+  };
 }
 
 // --- Icons & Launcher (STRICTLY REAL PHONE APPS ONLY!) ---
@@ -869,7 +901,7 @@ function renderTasks() {
     const app = findApp(t.package);
     const title = app?.name || t.label || t.package;
     const icon = app?.icon
-      ? `<img src="data:image/webp;base64,${app.icon}" alt="" style="width:28px;height:28px;border-radius:8px;flex-shrink:0" />`
+      ? `<img src="data:image/webp;base64,${app.icon}" alt="" style="width:30px;height:30px;border-radius:9px;flex-shrink:0" />`
       : '';
     return `<article class="task-card">
       <div class="task-head">
@@ -877,13 +909,27 @@ function renderTasks() {
           ${icon}
           <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${title}</strong>
         </div>
-        <button type="button" class="glass-btn danger" style="height:32px;padding:0 12px;flex-shrink:0" data-kill="${t.taskId}">Закрити</button>
+        <button type="button" class="glass-btn danger" style="height:30px;padding:0 11px;font-size:12px;flex-shrink:0" data-kill="${t.taskId}">Закрити</button>
       </div>
-      <button type="button" class="glass-btn accent" data-focus="${t.taskId}">Перейти</button>
+      <div class="row-actions" style="gap:8px">
+        <button type="button" class="glass-btn task-focus-btn" style="flex:1;height:36px;font-size:13px" data-focus="${t.taskId}">Перейти</button>
+        ${runtime.tasks.length >= 2 ? `<button type="button" class="glass-btn" style="height:36px;padding:0 12px;font-size:12px" data-split-with="${t.package}" title="Відкрити поруч">◫ Поруч</button>` : ''}
+      </div>
     </article>`;
   }).join('');
   grid.querySelectorAll('[data-focus]').forEach((b) =>
-    b.addEventListener('click', () => { closeAppDrawer(); sendControl({ cmd: 'focus_task', taskId: Number(b.dataset.focus) }); setStreamView(true); })
+    b.addEventListener('click', () => { closeAppDrawer(); runtime.activeSplit = null; sendControl({ cmd: 'focus_task', taskId: Number(b.dataset.focus) }); setStreamView(true); })
+  );
+  grid.querySelectorAll('[data-split-with]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const firstPkg = b.dataset.splitWith;
+      const other = runtime.tasks.find((x) => x.package !== firstPkg);
+      if (!other) return;
+      closeAppDrawer();
+      runtime.activeSplit = { ratio: 0.55 };
+      sendControl({ cmd: 'launch_pair', first: firstPkg, second: other.package, ratio: 0.55 });
+      setStreamView(true);
+    })
   );
   grid.querySelectorAll('[data-kill]').forEach((b) =>
     b.addEventListener('click', () => sendControl({ cmd: 'close_task', taskId: Number(b.dataset.kill) }))
@@ -952,6 +998,11 @@ function openEdgeMenu() {
   closeAppDrawer();
   $('edgeMenu').hidden = false;
   $('driveBackdrop').hidden = false;
+  const tel = $('edgeTelemetry');
+  if (tel) {
+    const bat = runtime.phoneBattery != null ? ` · ${runtime.phoneBattery}%` : '';
+    tel.textContent = `${runtime.connected ? 'P2P' : 'Офлайн'} · ${runtime.fps || 0} FPS${bat}`;
+  }
   $('edgeFavorites').innerHTML = saved.favorites.slice(0, 4).map((id) => {
     const app = findApp(id);
     if (!app) return '';
@@ -1067,6 +1118,36 @@ function openPinModal(title, onSuccess) {
   dlg.querySelector('#pinOk').onclick = () => {
     if (inp.value === saved.teslaPin) { dlg.close(); onSuccess(); } else showToast('Невірний PIN');
   };
+}
+
+function openQuickSplitModal() {
+  if (!runtime.apps.length) return showToast('Спочатку підключіть Android-телефон');
+  const dlg = $('modalDialog');
+  const topList = PRIORITY_PACKAGES.map((p) => findApp(p)).filter(Boolean);
+  const rest = runtime.apps.filter((a) => !PRIORITY_PACKAGES.includes(a.id)).slice(0, 20);
+  const choices = [...topList, ...rest];
+  dlg.innerHTML = `
+    <h3 style="margin:0 0 8px">Відкрити 2-й додаток поруч</h3>
+    <p class="muted" style="margin-bottom:12px;font-size:13px">Оберіть застосунок для правої половини екрана (Split-Screen):</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-height:50vh;overflow-y:auto">
+      ${choices.map((a) => `<button type="button" class="glass-btn" data-qsplit="${a.id}" style="height:auto;padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px">
+        ${a.icon ? `<img src="data:image/webp;base64,${a.icon}" alt="" style="width:36px;height:36px;border-radius:10px" />` : ''}
+        <span style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${a.name}</span>
+      </button>`).join('')}
+    </div>
+    <div class="row-actions" style="margin-top:12px;justify-content:flex-end">
+      <button type="button" class="glass-btn" id="qSplitCancel">Скасувати</button>
+    </div>`;
+  dlg.showModal();
+  dlg.querySelector('#qSplitCancel').onclick = () => dlg.close();
+  dlg.querySelectorAll('[data-qsplit]').forEach((b) => {
+    b.onclick = () => {
+      dlg.close();
+      runtime.activeSplit = { ratio: 0.55 };
+      sendControl({ cmd: 'add_split_right', package: b.dataset.qsplit, ratio: 0.55 });
+      setStreamView(true);
+    };
+  });
 }
 
 function openPairModal() {
@@ -1265,6 +1346,7 @@ function bindUi() {
       closeEdgeMenu();
       if (act === 'home') { setStreamView(false); $('driveBackdrop').hidden = true; }
       else if (act === 'back') { transport.sendBinary(androidKeyPacket(2, 4)); $('driveBackdrop').hidden = true; }
+      else if (act === 'split') { $('driveBackdrop').hidden = true; openQuickSplitModal(); }
       else if (act === 'tasks') openAppDrawer('tasks');
       else openDrivePanel(act);
     });

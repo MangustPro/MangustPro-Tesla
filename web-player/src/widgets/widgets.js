@@ -91,15 +91,45 @@ export class WidgetsController {
             </article>`;
 
           case 'tesla':
-            return `<article class="w-card w-tall" data-widget="tesla">
-              <div class="w-head"><strong>Tesla</strong><span>Керування</span></div>
-              <div class="tesla-tiles">
-                <button type="button" class="tesla-tile-btn" data-wcmd="unlock">${ICONS.unlock}<span>Відімкнути</span></button>
-                <button type="button" class="tesla-tile-btn" data-wcmd="lock">${ICONS.lock}<span>Замкнути</span></button>
-                <button type="button" class="tesla-tile-btn" data-wcmd="frunk">${ICONS.frunk}<span>Капот</span></button>
-                <button type="button" class="tesla-tile-btn" data-wcmd="trunk">${ICONS.trunk}<span>Багажник</span></button>
+            return `<article class="w-card w-tall w-tesla-hero" data-widget="tesla">
+              <div class="w-head">
+                <strong>Tesla</strong>
+                <span class="tesla-bat-pill">${state.vehicle.batteryLevel != null ? `${state.vehicle.batteryLevel}%` : '—%'} · ${state.vehicle.rangeKm != null ? Math.round(state.vehicle.rangeKm) : '—'} км</span>
               </div>
-              <div class="w-foot">Захищений доступ · PIN · ${state.vehicle.batteryLevel != null ? `${state.vehicle.batteryLevel}%` : '—%'} (${state.vehicle.rangeKm != null ? Math.round(state.vehicle.rangeKm) : '—'} км)</div>
+              <div class="tesla-visual-grid">
+                <div class="tesla-col">
+                  <button type="button" class="tesla-tile-btn" data-wcmd="unlock">${ICONS.unlock}<span>Відімкн.</span></button>
+                  <button type="button" class="tesla-tile-btn" data-wcmd="frunk">${ICONS.frunk}<span>Капот</span></button>
+                </div>
+                <div class="tesla-car-art" aria-hidden="true">
+                  <svg viewBox="0 0 72 150" width="56" height="118" fill="none">
+                    <defs>
+                      <linearGradient id="tCarBody" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#e5ecff" stop-opacity="0.92"/>
+                        <stop offset="55%" stop-color="#94a3b8" stop-opacity="0.72"/>
+                        <stop offset="100%" stop-color="#475569" stop-opacity="0.82"/>
+                      </linearGradient>
+                      <linearGradient id="tGlass" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#0f172a" stop-opacity="0.95"/>
+                        <stop offset="100%" stop-color="#1e293b" stop-opacity="0.9"/>
+                      </linearGradient>
+                    </defs>
+                    <rect x="12" y="8" width="48" height="134" rx="22" fill="url(#tCarBody)" stroke="rgba(255,255,255,0.4)" stroke-width="1.2"/>
+                    <rect x="18" y="34" width="36" height="80" rx="14" fill="url(#tGlass)" stroke="rgba(148,163,184,0.35)" stroke-width="1"/>
+                    <path d="M22 44 C30 39 42 39 50 44" stroke="rgba(255,255,255,0.28)" stroke-width="1.4" stroke-linecap="round"/>
+                    <path d="M23 106 C31 110 41 110 49 106" stroke="rgba(255,255,255,0.2)" stroke-width="1.3" stroke-linecap="round"/>
+                    <rect x="20" y="10" width="10" height="3" rx="1.5" fill="#fff" opacity="0.85"/>
+                    <rect x="42" y="10" width="10" height="3" rx="1.5" fill="#fff" opacity="0.85"/>
+                    <rect x="20" y="137" width="11" height="2.8" rx="1.4" fill="#ef4444" opacity="0.9"/>
+                    <rect x="41" y="137" width="11" height="2.8" rx="1.4" fill="#ef4444" opacity="0.9"/>
+                  </svg>
+                </div>
+                <div class="tesla-col">
+                  <button type="button" class="tesla-tile-btn" data-wcmd="lock">${ICONS.lock}<span>Замкн.</span></button>
+                  <button type="button" class="tesla-tile-btn" data-wcmd="trunk">${ICONS.trunk}<span>Багажн.</span></button>
+                </div>
+              </div>
+              <div class="w-foot">Захищений доступ · PIN · Режим ${state.vehicle.gear || 'P'}</div>
             </article>`;
 
           case 'trip':

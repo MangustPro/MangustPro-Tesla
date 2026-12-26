@@ -62,11 +62,13 @@ object ShellDisplayMain {
     @Volatile private var lastError: String = ""
     @Volatile private var lastCodecConfigPacket: ByteArray? = null
     @Volatile private var hadActiveTaskOnDisplay: Boolean = false
+    @Volatile private var lastLaunchAtMs: Long = 0L
     @Volatile private var cachedAtm: Any? = null
     @Volatile private var splitLeftPkg: String = ""
     @Volatile private var splitRightPkg: String = ""
     @Volatile private var splitLeftTaskId: Int = -1
     @Volatile private var splitRightTaskId: Int = -1
+    @Volatile private var splitRatio: Double = 0.55
     @Volatile private var splitActive: Boolean = false
 
     private var outStream: DataOutputStream? = null
@@ -493,6 +495,7 @@ object ShellDisplayMain {
             "launch_app" -> {
                 val pkg = json.optString("package")
                 if (pkg.isNotBlank() && displayId > 0) {
+                    lastLaunchAtMs = System.currentTimeMillis()
                     splitActive = false
                     splitLeftPkg = ""; splitRightPkg = ""
                     splitLeftTaskId = -1; splitRightTaskId = -1
@@ -507,11 +510,37 @@ object ShellDisplayMain {
                 val second = json.optString("second")
                 val ratio = json.optDouble("ratio", 0.55).coerceIn(0.25, 0.75)
                 if (displayId > 0 && first.isNotBlank() && second.isNotBlank()) {
+                    lastLaunchAtMs = System.currentTimeMillis()
                     launchSplitPair(first, second, ratio)
+                }
+            }
+            "add_split_right" -> {
+                val second = json.optString("package")
+                val ratio = json.optDouble("ratio", 0.55).coerceIn(0.25, 0.75)
+                if (displayId > 0 && second.isNotBlank()) {
+                    val cur = queryTasks(ourDisplayOnly = true).firstOrNull()?.packageName ?: ""
+                    lastLaunchAtMs = System.currentTimeMillis()
+                    if (cur.isNotBlank() && cur != second) {
+                        launchSplitPair(cur, second, ratio)
+                    } else {
+                        launchOrMoveAppToDisplay(second, freeform = false)
+                        hadActiveTaskOnDisplay = true
+                        scheduleKeyframes()
+                        pushTasksList()
+                    }
+                }
+            }
+            "swap_split" -> {
+                if (splitActive && displayId > 0) {
+                    val tmpPkg = splitLeftPkg; splitLeftPkg = splitRightPkg; splitRightPkg = tmpPkg
+                    val tmpId = splitLeftTaskId; splitLeftTaskId = splitRightTaskId; splitRightTaskId = tmpId
+                    applySplitLayout(splitRatio)
+                    scheduleKeyframes()
                 }
             }
             "split_resize" -> {
                 val ratio = json.optDouble("ratio", 0.5).coerceIn(0.25, 0.75)
+                splitRatio = ratio
                 applySplitLayout(ratio)
                 scheduleKeyframes()
             }
@@ -519,7 +548,11 @@ object ShellDisplayMain {
             "focus_task" -> {
                 val tid = json.optInt("taskId", -1)
                 if (tid > 0) {
-                    bringTaskToDisplayFront(tid)
+                    lastLaunchAtMs = System.currentTimeMillis()
+                    splitActive = false
+                    bringTaskToDisplayFront(tid, freeform = false)
+                    val task = queryTasks(ourDisplayOnly = true).firstOrNull { it.taskId == tid }
+                    if (task != null) applyWindowBounds(listOf(Triple(task.rawTask, 1, Rect())))
                     hadActiveTaskOnDisplay = true
                 }
                 scheduleKeyframes()
@@ -653,6 +686,9 @@ object ShellDisplayMain {
             val tokenField = ActivityManager.RunningTaskInfo::class.java.getField("token")
             val setMode = wctCls.getMethod("setWindowingMode", tokenCls, Int::class.javaPrimitiveType)
             val setBounds = wctCls.getMethod("setBounds", tokenCls, Rect::class.java)
+            val setBoundsChange = try {
+                wctCls.getMethod("setBoundsChangeTransaction", tokenCls, Rect::class.java)
+            } catch (_: Throwable) { null }
             val reorder = try {
                 wctCls.getMethod("reorder", tokenCls, Boolean::class.javaPrimitiveType)
             } catch (_: Throwable) { null }
@@ -660,7 +696,15 @@ object ShellDisplayMain {
             for ((task, mode, rect) in targets) {
                 val token = tokenField.get(task) ?: continue
                 setMode.invoke(wct, token, mode)
-                setBounds.invoke(wct, token, rect)
+                if (mode == 1 && rect.isEmpty) {
+                    // Explicitly snap SurfaceControl position back to (0,0) full display bounds before clearing override
+                    val full = Rect(0, 0, width, height)
+                    setBounds.invoke(wct, token, Rect())
+                    setBoundsChange?.invoke(wct, token, full)
+                } else {
+                    setBounds.invoke(wct, token, rect)
+                    setBoundsChange?.invoke(wct, token, rect)
+                }
                 reorder?.invoke(wct, token, true)
             }
             orgCls.getMethod("applyTransaction", wctCls).invoke(organizer, wct)
@@ -809,6 +853,7 @@ object ShellDisplayMain {
         execArgs("settings", "put", "global", "force_resizable_activities", "1")
         splitLeftPkg = firstPkg
         splitRightPkg = secondPkg
+        splitRatio = ratio
         splitActive = true
         hadActiveTaskOnDisplay = true
 
@@ -863,10 +908,12 @@ object ShellDisplayMain {
 
     private fun checkEmptyDisplayNow() {
         if (!running || displayId <= 0 || !hadActiveTaskOnDisplay) return
+        if (System.currentTimeMillis() - lastLaunchAtMs < 3500L) return
         val onOurs = queryTasks(ourDisplayOnly = true)
         val anyVisible = onOurs.any { it.isVisible }
         if (onOurs.isEmpty() || !anyVisible) {
             hadActiveTaskOnDisplay = false
+            splitActive = false
             pushTasksList()
             sendFrame(Protocol.encodeServerJson(JSONObject().put("type", "display_empty")))
         }
