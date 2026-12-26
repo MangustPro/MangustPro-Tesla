@@ -278,12 +278,12 @@ object ShellDisplayMain {
      * NEVER destroys VirtualDisplay or kills running apps! Swaps only the MediaCodec encoder surface
      * and calls VirtualDisplay.resize(w, h, dpi) + setSurface(newSurface).
      */
-    private fun resizeDisplayInPlace(newW: Int, newH: Int) {
+    private fun resizeDisplayInPlace(newW: Int, newH: Int, forceDpiUpdate: Boolean = false) {
         val w = (newW + 15) and 15.inv()
         val h = (newH + 15) and 15.inv()
         val curW = (width + 15) and 15.inv()
         val curH = (height + 15) and 15.inv()
-        if (w == curW && h == curH) return
+        if (!forceDpiUpdate && w == curW && h == curH) return
         val vd = virtualDisplay
         if (vd == null || displayId <= 0) {
             width = w; height = h
@@ -597,7 +597,7 @@ object ShellDisplayMain {
             "set_audio" -> {
                 val enable = json.optBoolean("enabled", false)
                 val opus = json.optBoolean("opus", true)
-                if (enable) startRemoteSubmixAudio(opus) else stopRemoteSubmixAudio()
+                if (enable) startRemoteSubmixAudio(opus) else stopRemoteSubmixAudio(notify = true)
             }
             "set_quality" -> {
                 val newMbps = json.optInt("bitrateMbps", bitrateMbps).coerceIn(2, 16)
@@ -963,13 +963,8 @@ object ShellDisplayMain {
         }
         if (target == activeDpi) return
         activeDpi = target
-        val vd = virtualDisplay ?: return
-        val w = (width + 15) and 15.inv()
-        val h = (height + 15) and 15.inv()
-        try {
-            vd.resize(w, h, activeDpi)
-        } catch (e: Exception) {
-            System.err.println("MangustShell adaptive DPI resize note: ${unwrap(e).message}")
+        if (virtualDisplay != null && displayId > 0) {
+            resizeDisplayInPlace(width, height, forceDpiUpdate = true)
         }
     }
 
@@ -1314,7 +1309,8 @@ object ShellDisplayMain {
         }
     }
 
-    private fun stopRemoteSubmixAudio() {
+    private fun stopRemoteSubmixAudio(notify: Boolean = false) {
+        val wasRunning = audioStreaming
         audioStreaming = false
         try { audioRecord?.stop() } catch (_: Exception) {}
         try { audioRecord?.release() } catch (_: Exception) {}
@@ -1322,13 +1318,15 @@ object ShellDisplayMain {
         try { audioOpus?.stop() } catch (_: Exception) {}
         try { audioOpus?.release() } catch (_: Exception) {}
         audioOpus = null
-        sendFrame(Protocol.encodeServerJson(JSONObject().apply {
-            put("type", "audio_status"); put("active", false)
-        }))
+        if (notify || wasRunning) {
+            sendFrame(Protocol.encodeServerJson(JSONObject().apply {
+                put("type", "audio_status"); put("active", false)
+            }))
+        }
     }
 
     private fun stopEncoderAndDisplay() {
-        stopRemoteSubmixAudio()
+        stopRemoteSubmixAudio(notify = false)
         try { virtualDisplay?.release() } catch (_: Exception) {}
         virtualDisplay = null
         try { codec?.stop() } catch (_: Exception) {}

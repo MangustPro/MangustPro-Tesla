@@ -160,6 +160,8 @@ class LocalAdbClient(context: Context) {
         if (prop2 > 0) candidates.add(prop2)
         val saved = settings.adbTcpPort
         if (saved > 0) candidates.add(saved)
+        // Standard loopback tcpip port (used by Redroid Cloud Android & adb tcpip 5555)
+        candidates.add(5555)
 
         for (p in candidates) {
             if (!awaitLoopbackPort(p, 250)) continue

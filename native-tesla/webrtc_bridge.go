@@ -412,17 +412,40 @@ func createRtcAPI(localIpsCsv string) (*webrtc.API, error) {
 }
 
 func parseStunServers(stunCsv string) []webrtc.ICEServer {
-	var urls []string
+	var servers []webrtc.ICEServer
+	var stunUrls []string
 	for _, part := range strings.Split(stunCsv, ",") {
 		u := strings.TrimSpace(part)
-		if u != "" {
-			urls = append(urls, u)
+		if u == "" {
+			continue
+		}
+		// Support TURN entries formatted as: turn:user:pass@host:port or turns:user:pass@host:port
+		if (strings.HasPrefix(u, "turn:") || strings.HasPrefix(u, "turns:")) && strings.Contains(u, "@") {
+			schemeIdx := strings.Index(u, ":")
+			scheme := u[:schemeIdx]
+			rest := u[schemeIdx+1:]
+			atIdx := strings.LastIndex(rest, "@")
+			creds := rest[:atIdx]
+			hostPort := rest[atIdx+1:]
+			user, pass := creds, ""
+			if colon := strings.Index(creds, ":"); colon >= 0 {
+				user = creds[:colon]
+				pass = creds[colon+1:]
+			}
+			servers = append(servers, webrtc.ICEServer{
+				URLs:           []string{scheme + ":" + hostPort},
+				Username:       user,
+				Credential:     pass,
+				CredentialType: webrtc.ICECredentialTypePassword,
+			})
+		} else {
+			stunUrls = append(stunUrls, u)
 		}
 	}
-	if len(urls) == 0 {
-		return nil
+	if len(stunUrls) > 0 {
+		servers = append([]webrtc.ICEServer{{URLs: stunUrls}}, servers...)
 	}
-	return []webrtc.ICEServer{{URLs: urls}}
+	return servers
 }
 
 func rtcHandleOffer(peerId, offerSdp, localIpsCsv, stunCsv string) (string, int, error) {
