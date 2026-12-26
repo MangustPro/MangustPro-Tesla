@@ -347,10 +347,22 @@ class StreamingService : Service() {
                     } else {
                         pendingShellPacket = null
                         val err = shellClient.lastError
+                        val wifiOn = adbClient.isWifiConnected()
+                        val alreadyPaired = adbClient.hasPairedBefore
+                        val msg = when {
+                            err.isNotBlank() -> err
+                            alreadyPaired && !wifiOn ->
+                                "MangustPro вже спарено, але телефон зараз на 4G без Wi-Fi. Увімкніть Wi-Fi на 3 секунди (і «Налагодження через USB» один раз для подальшої роботи на 4G/Hotspot без Wi-Fi) — сканувати QR знову НЕ потрібно!"
+                            alreadyPaired ->
+                                "MangustPro вже спарено — увімкніть «Бездротове налагодження» на телефоні та натисніть «Підключити знову»."
+                            else ->
+                                "Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:"
+                        }
                         client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
                             put("type", "shell_required")
-                            put("alreadyPaired", false)
-                            put("message", err.ifBlank { "Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:" })
+                            put("alreadyPaired", alreadyPaired)
+                            put("wifiConnected", wifiOn)
+                            put("message", msg)
                         }))
                     }
                 }
@@ -360,6 +372,19 @@ class StreamingService : Service() {
 
         when (cmd) {
             "retry_shell" -> retryShellDisplay()
+            "get_diag" -> {
+                client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
+                    put("type", "diag")
+                    put("status", statusMessage)
+                    put("p2p", getP2pStatus())
+                    put("shellActive", shellClient.active)
+                    put("displayId", shellClient.displayId)
+                    put("wifi", adbClient.isWifiConnected())
+                    put("adbPairedOnce", adbClient.hasPairedBefore)
+                    put("adbTcpPort", settings.adbTcpPort)
+                    put("lines", DiagnosticsLog.recent(25))
+                }))
+            }
             "expect_adb_qr" -> {
                 val svc = json.optString("service")
                 val pwd = json.optString("password")

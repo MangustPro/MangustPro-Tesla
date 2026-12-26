@@ -185,6 +185,14 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean("performanceMode", false)
         set(v) = prefs.edit().putBoolean("performanceMode", v).apply()
 
+    var adbPairedOnce: Boolean
+        get() = prefs.getBoolean("adbPairedOnce", false)
+        set(v) = prefs.edit().putBoolean("adbPairedOnce", v).apply()
+
+    var adbTcpPort: Int
+        get() = prefs.getInt("adbTcpPort", 0)
+        set(v) = prefs.edit().putInt("adbTcpPort", v).apply()
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("hevc", hevc)
         put("legacyVideo", legacyVideo)

@@ -503,7 +503,7 @@ export class DirectRtcLink {
       if (this.#pc !== pc || this.#closed) return;
       this.#callbacks.onClose?.();
       this.#callbacks.onStatus?.('offline', 'P2P-сеанс завершено — перепідключення…');
-      this.#scheduleRetry(2500);
+      this.#scheduleRetry(1000);
     };
 
     pc.oniceconnectionstatechange = () => {
@@ -531,9 +531,19 @@ export class DirectRtcLink {
       await pc.setLocalDescription(offer);
       if (pc.iceGatheringState !== 'complete') {
         await new Promise((resolve) => {
-          const t = setTimeout(resolve, 1500);
+          let done = false;
+          const finish = () => { if (!done) { done = true; clearTimeout(maxT); clearTimeout(hostT); resolve(); } };
+          let hostT = null;
+          const maxT = setTimeout(finish, 650);
+          pc.onicecandidate = (ev) => {
+            if (!ev.candidate) { finish(); return; }
+            if (ev.candidate.type === 'srflx') { finish(); return; }
+            if (ev.candidate.type === 'host' && !hostT) {
+              hostT = setTimeout(finish, 260);
+            }
+          };
           pc.onicegatheringstatechange = () => {
-            if (pc.iceGatheringState === 'complete') { clearTimeout(t); resolve(); }
+            if (pc.iceGatheringState === 'complete') finish();
           };
         });
       }
@@ -550,17 +560,17 @@ export class DirectRtcLink {
           if (!this.#closed && !this.connected && !this.#answerApplied && this.#pc === pc) {
             this.#attemptOffer();
           }
-        }, 1000);
+        }, 700);
         return;
       }
       this.#callbacks.onStatus?.('connecting', 'Очікування MangustPro на Android…');
 
-      // Retry cleanly only if the phone has NOT answered yet
+      // Fast retry if phone has NOT answered yet
       this.#retryTimer = setTimeout(() => {
         if (!this.#closed && !this.connected && !this.#answerApplied && this.#pc === pc) {
           this.#attemptOffer();
         }
-      }, 6000);
+      }, 2400);
     } catch {
       this.#scheduleRetry(3000);
     }

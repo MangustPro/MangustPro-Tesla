@@ -28,6 +28,12 @@ object DiagnosticsLog {
         while (lines.size > MAX_LINES) lines.pollFirst()
     }
 
+    fun recent(count: Int = 30): org.json.JSONArray {
+        val arr = org.json.JSONArray()
+        lines.toList().takeLast(count).forEach { arr.put(it) }
+        return arr
+    }
+
     fun exportZip(context: Context, settingsJson: String): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())

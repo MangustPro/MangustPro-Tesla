@@ -29,7 +29,7 @@ const (
 	rtcMaxPeers            = 4
 	rtcMaxChunkGroups      = 32
 	rtcMaxChunksPerMsg     = 512
-	rtcBackpressure        = 512 * 1024
+	rtcBackpressure        = 2 * 1024 * 1024
 )
 
 var (
@@ -324,15 +324,16 @@ func frameRtcPackets(payload []byte, nextMsgID *uint16) [][]byte {
 }
 
 type rtcPeer struct {
-	id        string
-	pc        *webrtc.PeerConnection
-	dc        *webrtc.DataChannel
-	mu        sync.Mutex
-	chunkAcc  *chunkAssembler
-	nextMsgID uint16
-	createdAt time.Time
-	closed    bool
-	closeOnce sync.Once
+	id          string
+	pc          *webrtc.PeerConnection
+	dc          *webrtc.DataChannel
+	mu          sync.Mutex
+	chunkAcc    *chunkAssembler
+	nextMsgID   uint16
+	awaitingKey bool
+	createdAt   time.Time
+	closed      bool
+	closeOnce   sync.Once
 }
 
 func (p *rtcPeer) close(notify bool) {
@@ -369,9 +370,18 @@ func (p *rtcPeer) sendBinary(payload []byte) bool {
 	if p.closed || p.dc == nil || p.dc.ReadyState() != webrtc.DataChannelStateOpen {
 		return false
 	}
-	// Drop non-keyframe video deltas (0x03) if SCTP buffer backs up, preserving keyframes & control JSON.
-	if len(payload) > 0 && payload[0] == 0x03 && p.dc.BufferedAmount() > rtcBackpressure {
-		return true
+	// Artifact-free backpressure: NEVER send subsequent P-frames (0x03) after dropping one!
+	// Wait cleanly for the next IDR keyframe (0x02) or codec config (0x01) so H.264/HEVC never corrupts.
+	if len(payload) > 0 {
+		switch payload[0] {
+		case 0x01, 0x02:
+			p.awaitingKey = false
+		case 0x03:
+			if p.awaitingKey || p.dc.BufferedAmount() > rtcBackpressure {
+				p.awaitingKey = true
+				return true
+			}
+		}
 	}
 	frames := frameRtcPackets(payload, &p.nextMsgID)
 	for _, f := range frames {
@@ -395,7 +405,9 @@ func createRtcAPI(localIpsCsv string) (*webrtc.API, error) {
 	se := webrtc.SettingEngine{}
 	se.SetNet(aNet)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
-	se.SetIncludeLoopbackCandidate(true)
+	if len(aNet.ifcs) == 1 && strings.HasPrefix(aNet.ifcs[0].Name, "lo") {
+		se.SetIncludeLoopbackCandidate(true)
+	}
 	return webrtc.NewAPI(webrtc.WithSettingEngine(se)), nil
 }
 
@@ -528,7 +540,7 @@ func rtcHandleOffer(peerId, offerSdp, localIpsCsv, stunCsv string) (string, int,
 
 	select {
 	case <-gatherDone:
-	case <-time.After(1500 * time.Millisecond):
+	case <-time.After(450 * time.Millisecond):
 	}
 
 	localDesc := pc.LocalDescription()

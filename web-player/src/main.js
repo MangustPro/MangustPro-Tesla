@@ -137,10 +137,11 @@ const transport = new MangustTransport({
   },
   onOpen() {
     runtime.connected = true;
+    document.body.classList.remove('state-disconnected');
     pairSession.link?.stopPairing();
     closeAppDrawer();
     sendResize();
-    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.4' });
+    sendControl({ cmd: 'hello', client: 'MangustPro-WebPlayer', version: '1.0.6' });
     showToast('Підключено до вашого Android!');
     renderAll();
   },
@@ -148,6 +149,7 @@ const transport = new MangustTransport({
     runtime.connected = false;
     runtime.shellReady = false;
     runtime.pendingLaunchAfterVideo = false;
+    document.body.classList.add('state-disconnected');
     setStreamView(false);
     renderAll();
   },
@@ -223,7 +225,7 @@ function handleServerJson(msg) {
       runtime.shellReady = Boolean(msg.ok !== false && msg.displayId > 0);
       if (runtime.shellReady) {
         const dlg = $('modalDialog');
-        if (dlg?.open && dlg.querySelector('#adbQrCanvas')) {
+        if (dlg?.open && (dlg.querySelector('#adbQrCanvas') || dlg.querySelector('#shellRetryBtn'))) {
           dlg.close();
           showToast('Віртуальний дисплей готовий!');
         }
@@ -240,6 +242,9 @@ function handleServerJson(msg) {
         showToast(msg.error);
       }
       renderHome();
+      break;
+    case 'diag':
+      runtime.lastDiag = msg;
       break;
     case 'adb_pair_result': {
       const st = document.getElementById('adbQrStatus');
@@ -302,7 +307,7 @@ function handleServerJson(msg) {
       runtime.shellReady = false;
       runtime.pendingLaunchAfterVideo = false;
       setStreamView(false);
-      showShellRequiredModal(msg.message);
+      showShellRequiredModal(msg.message, Boolean(msg.alreadyPaired));
       break;
     case 'vehicle_result':
       $('vehicleCmdStatus').textContent = msg.message || (msg.ok ? 'Команду виконано' : 'Помилка');
@@ -476,13 +481,45 @@ function startAdbQrSetup(dlg) {
   }
 }
 
-function showShellRequiredModal(message) {
-  showToast('Потрібне 1-разове спарення ADB');
+function showShellRequiredModal(message, alreadyPaired = false) {
+  showToast(alreadyPaired ? 'Увімкніть Wi-Fi на 3 с для ADB' : 'Потрібне 1-разове спарення ADB');
   const dlg = $('modalDialog');
   if (!dlg) return;
   const cleanMsg = (message && !/натисніть «Спарити»/i.test(message))
     ? message
     : 'Щоб запускати застосунки на окремому екрані (не дублюючи телефон), зробіть 1-разове спарення за QR-кодом:';
+
+  if (alreadyPaired) {
+    dlg.innerHTML = `
+      <h3 style="margin:0 0 8px">Віртуальний дисплей очікує ADB</h3>
+      <p class="muted" style="margin-bottom:12px;font-size:13px;line-height:1.5">${cleanMsg}</p>
+      <p id="adbQrStatus" class="status-note" style="margin-bottom:12px;color:#93c5fd">QR сканувати повторно НЕ потрібно — MangustPro вже спарено.</p>
+      <div class="row-actions" style="justify-content:space-between;margin-bottom:10px">
+        <button type="button" class="glass-btn accent" id="shellRetryBtn">↻ Підключити знову</button>
+        <button type="button" class="glass-btn" id="shellReqOk">Закрити</button>
+      </div>
+      <details style="margin-top:8px">
+        <summary class="muted" style="cursor:pointer;font-size:12px">Якщо потрібно спарити інший телефон (QR-код)</summary>
+        <div class="qr-pair-row" style="align-items:center;margin-top:10px">
+          <div class="qr-frame"><canvas id="adbQrCanvas" width="160" height="160"></canvas></div>
+          <div style="flex:1;min-width:180px">
+            <p class="muted" style="font-size:12px;line-height:1.5;margin:0 0 8px">Налаштування → Для розробників → Бездротове налагодження → <b>Підключити пристрій за QR-кодом</b>.</p>
+            <button type="button" class="glass-btn" id="adbQrRefresh" style="height:32px;font-size:12px">↻ Новий QR</button>
+          </div>
+        </div>
+      </details>`;
+    if (!dlg.open) dlg.showModal();
+    startAdbQrSetup(dlg);
+    dlg.querySelector('#shellRetryBtn').onclick = () => {
+      const st = dlg.querySelector('#adbQrStatus');
+      if (st) { st.style.color = '#93c5fd'; st.textContent = 'Перепідключення до віртуального дисплея…'; }
+      sendControl({ cmd: 'retry_shell' });
+    };
+    dlg.querySelector('#adbQrRefresh').onclick = () => startAdbQrSetup(dlg);
+    dlg.querySelector('#shellReqOk').onclick = () => dlg.close();
+    return;
+  }
+
   dlg.innerHTML = `
     <h3 style="margin:0 0 8px">Одноразове налаштування віртуального дисплея</h3>
     <p class="muted" style="margin-bottom:12px;font-size:13px">${cleanMsg}</p>
@@ -491,7 +528,7 @@ function showShellRequiredModal(message) {
       <ol class="muted" style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;flex:1;min-width:210px">
         <li>На телефоні: <b>Налаштування → Для розробників → Бездротове налагодження</b> (увімкніть).</li>
         <li>Натисніть <b>«Підключити пристрій за QR-кодом»</b> і наведіть камеру на цей QR-код.</li>
-        <li>Спарення завершиться автоматично за 1–2 с! <i>(Для OnePlus також увімкніть «Вимкнути моніторинг дозволів» внизу меню розробника.)</i></li>
+        <li>Спарення завершиться автоматично за 1–2 с! <i>(Для OnePlus також увімкніть «Вимкнути моніторинг дозволів» та «Налагодження через USB» — щоб працювало і на 4G / точці доступу!)</i></li>
       </ol>
     </div>
     <p id="adbQrStatus" class="status-note" style="margin-bottom:12px"></p>
@@ -1259,6 +1296,18 @@ function bindUi() {
   }));
 
   window.addEventListener('resize', () => { if (runtime.connected) sendResize(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (runtime.connected && runtime.inStreamView) {
+        sendControl({ cmd: 'request_keyframe' });
+      } else if (!runtime.connected && saved.pairSecret) {
+        transport.connectDirectP2P(saved.pairSecret);
+      }
+    }
+  });
+  window.addEventListener('online', () => {
+    if (!runtime.connected && saved.pairSecret) transport.connectDirectP2P(saved.pairSecret);
+  });
 }
 
 // Auto-connect priority: Mobile ?pair= -> ?phone=IP -> Same-origin APK (:8080/:8443) -> Zero-Config P2P -> QR/6-digit Pairing

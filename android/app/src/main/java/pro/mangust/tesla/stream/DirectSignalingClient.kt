@@ -1,6 +1,10 @@
 package pro.mangust.tesla.stream
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Build
 import android.util.Base64
 import org.java_websocket.client.WebSocketClient
@@ -216,6 +220,7 @@ class DirectSignalingClient(
     private val topicToSecret = ConcurrentHashMap<String, String>()
     private val seenSessions = Collections.synchronizedSet(LinkedHashSet<String>())
     private var keepAliveTask: ScheduledFuture<*>? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor()
     private val offerExec = Executors.newCachedThreadPool()
 
@@ -262,12 +267,35 @@ class DirectSignalingClient(
         offerExec.execute { resolveStunCsvOnce() }
         rebuildTopicMap()
         BROKERS.forEach { connectBroker(it, delayMs = 0) }
+        registerNetworkWatcher()
         keepAliveTask = scheduler.scheduleAtFixedRate({
             if (!started) return@scheduleAtFixedRate
             connections.values.forEach { conn ->
                 if (conn.mqttReady) conn.sendPing()
             }
-        }, 20, 20, TimeUnit.SECONDS)
+        }, 15, 15, TimeUnit.SECONDS)
+    }
+
+    private fun registerNetworkWatcher() {
+        try {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (!started) return
+                    stunResolved = false
+                    offerExec.execute { resolveStunCsvOnce() }
+                    BROKERS.forEach { url ->
+                        val cur = connections[url]
+                        if (cur == null || !cur.mqttReady) connectBroker(url, delayMs = 200)
+                    }
+                }
+            }
+            cm.registerNetworkCallback(req, cb)
+            networkCallback = cb
+        } catch (_: Exception) {}
     }
 
     private fun resolveStunCsvOnce(): String {
@@ -311,6 +339,13 @@ class DirectSignalingClient(
         started = false
         keepAliveTask?.cancel(false)
         keepAliveTask = null
+        networkCallback?.let { cb ->
+            try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                cm.unregisterNetworkCallback(cb)
+            } catch (_: Exception) {}
+        }
+        networkCallback = null
         connections.values.forEach { it.closeQuietly() }
         connections.clear()
         peers.clear()
@@ -345,7 +380,7 @@ class DirectSignalingClient(
                 onMessage = { topic, payload -> handleIncomingOffer(topic, payload) },
                 onDisconnected = {
                     if (started && connections[brokerUrl] === conn) {
-                        connectBroker(brokerUrl, delayMs = 4000)
+                        connectBroker(brokerUrl, delayMs = 1500)
                     }
                 },
             )
@@ -379,7 +414,7 @@ class DirectSignalingClient(
         liveStatus = "Запит браузера · створення P2P…"
         offerExec.execute {
             val localIps = collectLocalIpv4Csv()
-            val stunCsv = resolveStunCsvOnce()
+            val stunCsv = if (stunResolved) cachedStunCsv else resolveStunCsvOnce()
             val respStr = NativeRtcBridge.nativeHandleOffer(sessionId, offerSdp, localIps, stunCsv)
             try {
                 val resp = JSONObject(respStr)

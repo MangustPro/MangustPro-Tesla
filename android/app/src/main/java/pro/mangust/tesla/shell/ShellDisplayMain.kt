@@ -160,7 +160,8 @@ object ShellDisplayMain {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrateMbps * 1_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, 60)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            setInteger(MediaFormat.KEY_OPERATING_RATE, 60)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             setInteger(MediaFormat.KEY_PRIORITY, 0)
             setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
@@ -174,7 +175,7 @@ object ShellDisplayMain {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrateMbps * 1_000_000)
                 setInteger(MediaFormat.KEY_FRAME_RATE, 30)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             }
             enc.configure(fallback, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         }
@@ -218,6 +219,11 @@ object ShellDisplayMain {
             return false
         }
 
+        startEncoderDrain(enc, codecId, w, h)
+        return true
+    }
+
+    private fun startEncoderDrain(enc: MediaCodec, codecId: Byte, w: Int, h: Int) {
         thread(name = "ShellEncoderDrain", isDaemon = true) {
             val info = MediaCodec.BufferInfo()
             while (running && codec === enc) {
@@ -245,7 +251,76 @@ object ShellDisplayMain {
                 } catch (_: Exception) { break }
             }
         }
-        return true
+    }
+
+    /**
+     * Seamless in-place resize (Catsla / scrcpy technique):
+     * NEVER destroys VirtualDisplay or kills running apps! Swaps only the MediaCodec encoder surface
+     * and calls VirtualDisplay.resize(w, h, dpi) + setSurface(newSurface).
+     */
+    private fun resizeDisplayInPlace(newW: Int, newH: Int) {
+        val w = (newW + 15) and 15.inv()
+        val h = (newH + 15) and 15.inv()
+        val curW = (width + 15) and 15.inv()
+        val curH = (height + 15) and 15.inv()
+        if (w == curW && h == curH) return
+        val vd = virtualDisplay
+        if (vd == null || displayId <= 0) {
+            width = w; height = h
+            startIndependentDisplay()
+            return
+        }
+
+        width = w
+        height = h
+        var activeMime = if (useHevc) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
+        val pair = try {
+            configureEncoder(activeMime, w, h)
+        } catch (e: Exception) {
+            if (useHevc) {
+                activeMime = MediaFormat.MIMETYPE_VIDEO_AVC
+                configureEncoder(activeMime, w, h)
+            } else {
+                System.err.println("MangustShell resize encoder failed: ${unwrap(e).message}")
+                return
+            }
+        }
+
+        val oldCodec = codec
+        val oldSurface = inputSurface
+        val newEnc = pair.first
+        val newSurface = pair.second
+        val codecId = if (activeMime == MediaFormat.MIMETYPE_VIDEO_HEVC) Protocol.CODEC_HEVC else Protocol.CODEC_H264
+
+        lastCodecConfigPacket = null
+        codec = newEnc
+        inputSurface = newSurface
+
+        try {
+            vd.resize(w, h, dpi)
+            vd.setSurface(newSurface)
+        } catch (e: Exception) {
+            System.err.println("MangustShell in-place vd.resize failed: ${unwrap(e).message}")
+        }
+
+        startEncoderDrain(newEnc, codecId, w, h)
+
+        try { oldCodec?.stop() } catch (_: Exception) {}
+        try { oldCodec?.release() } catch (_: Exception) {}
+        try { oldSurface?.release() } catch (_: Exception) {}
+        scheduleKeyframes()
+    }
+
+    private fun scheduleKeyframes() {
+        pushConfigAndKeyframe()
+        thread(name = "MangustKeyPulse", isDaemon = true) {
+            try {
+                Thread.sleep(200)
+                if (running) pushConfigAndKeyframe()
+                Thread.sleep(450)
+                if (running) pushConfigAndKeyframe()
+            } catch (_: Exception) {}
+        }
     }
 
     /**
@@ -345,10 +420,7 @@ object ShellDisplayMain {
             type == Protocol.RESIZE && data.size >= 5 -> {
                 val newW = (buf.getShort(1).toInt() and 0xFFFF).coerceIn(480, 2560)
                 val newH = (buf.getShort(3).toInt() and 0xFFFF).coerceIn(320, 1600)
-                if (newW != width || newH != height) {
-                    width = newW; height = newH
-                    startIndependentDisplay()
-                }
+                resizeDisplayInPlace(newW, newH)
             }
             (typeInt and 0xF0) == Protocol.TOUCH_DOWN_MASK && data.size >= 7 -> {
                 val slot = typeInt and 0x03
@@ -409,7 +481,7 @@ object ShellDisplayMain {
                     val comp = resolveLauncherActivity(pkg)
                     if (comp.isNotBlank()) exec("am start --display $displayId -n $comp")
                     else exec("cmd activity start-activity --display $displayId -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $pkg")
-                    pushConfigAndKeyframe()
+                    scheduleKeyframes()
                     pushTasksList()
                 }
             }
@@ -425,7 +497,7 @@ object ShellDisplayMain {
                     if (c1.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c1")
                     if (c2.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c2")
                     resizeTopTwoTasks(splitX)
-                    pushConfigAndKeyframe()
+                    scheduleKeyframes()
                     pushTasksList()
                 }
             }
