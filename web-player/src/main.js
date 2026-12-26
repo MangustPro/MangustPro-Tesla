@@ -259,6 +259,13 @@ function handleServerJson(msg) {
       runtime.tasks = msg.items || [];
       renderTasks();
       break;
+    case 'display_empty':
+      runtime.pendingLaunchAfterVideo = false;
+      if (runtime.inStreamView) {
+        setStreamView(false);
+        renderHome();
+      }
+      break;
     case 'phone_status':
       runtime.phoneBattery = msg.battery;
       runtime.phoneCharging = Boolean(msg.charging);
@@ -856,14 +863,23 @@ function renderTasks() {
     grid.innerHTML = '<p class="muted">Немає активних вікон на віртуальному дисплеї.</p>';
     return;
   }
-  grid.innerHTML = runtime.tasks.map((t) => `
-    <article class="task-card">
-      <div class="task-head"><strong>${t.label || t.package}</strong>
-        <button type="button" class="glass-btn danger" style="height:32px;padding:0 12px" data-kill="${t.taskId}">Закрити</button>
+  grid.innerHTML = runtime.tasks.map((t) => {
+    const app = findApp(t.package);
+    const title = app?.name || t.label || t.package;
+    const icon = app?.icon
+      ? `<img src="data:image/webp;base64,${app.icon}" alt="" style="width:28px;height:28px;border-radius:8px;flex-shrink:0" />`
+      : '';
+    return `<article class="task-card">
+      <div class="task-head">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+          ${icon}
+          <strong style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${title}</strong>
+        </div>
+        <button type="button" class="glass-btn danger" style="height:32px;padding:0 12px;flex-shrink:0" data-kill="${t.taskId}">Закрити</button>
       </div>
       <button type="button" class="glass-btn accent" data-focus="${t.taskId}">Перейти</button>
-    </article>
-  `).join('');
+    </article>`;
+  }).join('');
   grid.querySelectorAll('[data-focus]').forEach((b) =>
     b.addEventListener('click', () => { closeAppDrawer(); sendControl({ cmd: 'focus_task', taskId: Number(b.dataset.focus) }); setStreamView(true); })
   );
@@ -900,12 +916,17 @@ function updateFloatingMusic() {
 function openAppDrawer(tab = 'apps') {
   closeDrivePanels();
   $('appDrawerOverlay').hidden = false;
+  document.body.classList.add('drawer-open');
+  if (tab === 'tasks' && runtime.connected) sendControl({ cmd: 'list_tasks' });
   document.querySelectorAll('.dtab').forEach((b) => b.classList.toggle('active', b.dataset.dtab === tab));
   ['apps', 'tasks', 'connect', 'customize'].forEach((name) => {
     $(`dpanel${name[0].toUpperCase() + name.slice(1)}`).hidden = name !== tab;
   });
 }
-function closeAppDrawer() { $('appDrawerOverlay').hidden = true; }
+function closeAppDrawer() {
+  $('appDrawerOverlay').hidden = true;
+  document.body.classList.remove('drawer-open');
+}
 
 function openDrivePanel(name) {
   closeAppDrawer();

@@ -1,6 +1,8 @@
 package pro.mangust.tesla.shell
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -58,6 +60,8 @@ object ShellDisplayMain {
     @Volatile private var bitrateMbps: Int = 8
     @Volatile private var lastError: String = ""
     @Volatile private var lastCodecConfigPacket: ByteArray? = null
+    @Volatile private var hadActiveTaskOnDisplay: Boolean = false
+    @Volatile private var cachedAtm: Any? = null
 
     private var outStream: DataOutputStream? = null
     private val outLock = Any()
@@ -110,6 +114,7 @@ object ShellDisplayMain {
             if (!ok) return
 
             System.out.println("MangustShell READY displayId=$displayId ${width}x$height @ ${dpi}dpi")
+            startDisplayTaskWatchdog()
             while (running) {
                 val len = inp.readInt()
                 if (len <= 0 || len > 4 * 1024 * 1024) break
@@ -441,6 +446,7 @@ object ShellDisplayMain {
                 val now = SystemClock.uptimeMillis()
                 injectMultiTouch(if (count <= 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP, slot, now)
                 activeCoords[slot] = null
+                if (count <= 1) scheduleEmptyDisplayCheck()
             }
             type == Protocol.TOUCH_MOVE_MULTI && data.size >= 19 -> {
                 val activeMask = data[2].toInt() and 0x0F
@@ -465,6 +471,9 @@ object ShellDisplayMain {
                         injectKey(KeyEvent(now, now, KeyEvent.ACTION_UP, kc, 0))
                     }
                 }
+                if (kc == KeyEvent.KEYCODE_BACK || kc == KeyEvent.KEYCODE_HOME) {
+                    scheduleEmptyDisplayCheck()
+                }
             }
             type == Protocol.CONTROL_JSON && data.size > 1 -> {
                 handleShellCommand(JSONObject(String(data, 1, data.size - 1, StandardCharsets.UTF_8)))
@@ -478,9 +487,8 @@ object ShellDisplayMain {
             "launch_app" -> {
                 val pkg = json.optString("package")
                 if (pkg.isNotBlank() && displayId > 0) {
-                    val comp = resolveLauncherActivity(pkg)
-                    if (comp.isNotBlank()) exec("am start --display $displayId -n $comp")
-                    else exec("cmd activity start-activity --display $displayId -a android.intent.action.MAIN -c android.intent.category.LAUNCHER $pkg")
+                    launchOrMoveAppToDisplay(pkg)
+                    hadActiveTaskOnDisplay = true
                     scheduleKeyframes()
                     pushTasksList()
                 }
@@ -496,6 +504,7 @@ object ShellDisplayMain {
                     val c2 = resolveLauncherActivity(second)
                     if (c1.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c1")
                     if (c2.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c2")
+                    hadActiveTaskOnDisplay = true
                     resizeTopTwoTasks(splitX)
                     scheduleKeyframes()
                     pushTasksList()
@@ -505,17 +514,24 @@ object ShellDisplayMain {
             "list_tasks" -> pushTasksList()
             "focus_task" -> {
                 val tid = json.optInt("taskId", -1)
-                if (tid > 0) exec("am stack move-top-activity-to-pinned-stack $tid 0 0 $width $height")
-                pushConfigAndKeyframe()
+                if (tid > 0) {
+                    bringTaskToDisplayFront(tid)
+                    hadActiveTaskOnDisplay = true
+                }
+                scheduleKeyframes()
+                pushTasksList()
             }
             "close_task" -> {
                 val tid = json.optInt("taskId", -1)
-                if (tid > 0) exec("cmd activity remove-task $tid")
+                if (tid > 0) removeTaskById(tid)
+                scheduleEmptyDisplayCheck()
                 pushTasksList()
             }
             "close_all_tasks" -> {
-                for (tid in listTaskIdsOnDisplay()) exec("cmd activity remove-task $tid")
+                for (t in queryTasks(ourDisplayOnly = true)) removeTaskById(t.taskId)
+                hadActiveTaskOnDisplay = false
                 pushTasksList()
+                sendFrame(Protocol.encodeServerJson(JSONObject().put("type", "display_empty")))
             }
             "start_hotspot" -> toggleHotspot(true)
             "stop_hotspot" -> toggleHotspot(false)
@@ -548,6 +564,157 @@ object ShellDisplayMain {
         }
     }
 
+    private data class ShellTaskInfo(
+        val taskId: Int,
+        val packageName: String,
+        val taskDisplayId: Int,
+        val isVisible: Boolean,
+    )
+
+    @SuppressLint("PrivateApi")
+    private fun getAtm(): Any? {
+        cachedAtm?.let { return it }
+        return try {
+            val cls = Class.forName("android.app.ActivityTaskManager")
+            cls.getMethod("getService").invoke(null).also { cachedAtm = it }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun queryTasks(ourDisplayOnly: Boolean): List<ShellTaskInfo> {
+        val atm = getAtm() ?: return emptyList()
+        val rawList: List<*> = try {
+            val atmCls = Class.forName("android.app.IActivityTaskManager")
+            val m4 = atmCls.methods.firstOrNull { it.name == "getTasks" && it.parameterTypes.size == 4 }
+            val m3 = atmCls.methods.firstOrNull { it.name == "getTasks" && it.parameterTypes.size == 3 }
+            val m1 = atmCls.methods.firstOrNull { it.name == "getTasks" && it.parameterTypes.size == 1 }
+            val res = when {
+                m4 != null && ourDisplayOnly -> m4.invoke(atm, 40, false, false, displayId)
+                m4 != null -> m4.invoke(atm, 40, false, false, -1)
+                m3 != null -> m3.invoke(atm, 40, false, false)
+                m1 != null -> m1.invoke(atm, 40)
+                else -> null
+            }
+            (res as? List<*>) ?: emptyList<Any>()
+        } catch (_: Throwable) {
+            emptyList<Any>()
+        }
+
+        val out = mutableListOf<ShellTaskInfo>()
+        for (item in rawList) {
+            if (item !is ActivityManager.RunningTaskInfo) continue
+            val tDisplay = try { item.javaClass.getField("displayId").getInt(item) } catch (_: Throwable) { -1 }
+            if (ourDisplayOnly && tDisplay != displayId) continue
+            val topType = try { item.javaClass.getField("topActivityType").getInt(item) } catch (_: Throwable) { 1 }
+            if (topType != 1) continue // ACTIVITY_TYPE_STANDARD only (exclude launcher/recents)
+            val pkg = item.topActivity?.packageName ?: item.baseActivity?.packageName ?: continue
+            if (pkg == "com.android.systemui" || pkg == "pro.mangust.tesla") continue
+            val vis = try {
+                item.javaClass.getField("isVisible").getBoolean(item)
+            } catch (_: Throwable) {
+                try { item.javaClass.getField("isRunning").getBoolean(item) } catch (_: Throwable) { true }
+            }
+            out.add(ShellTaskInfo(item.taskId, pkg, tDisplay, vis))
+        }
+        return out
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun bringTaskToDisplayFront(taskId: Int): Boolean {
+        val atm = getAtm() ?: return false
+        return try {
+            val atmCls = Class.forName("android.app.IActivityTaskManager")
+            val opts = ActivityOptions.makeBasic().apply {
+                launchDisplayId = displayId
+            }.toBundle()
+            atmCls.getMethod("startActivityFromRecents", Int::class.javaPrimitiveType, Bundle::class.java)
+                .invoke(atm, taskId, opts)
+            try {
+                atmCls.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(atm, taskId)
+            } catch (_: Throwable) {}
+            true
+        } catch (t: Throwable) {
+            System.err.println("MangustShell bringTaskToDisplayFront note: ${unwrap(t).message}")
+            false
+        }
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun removeTaskById(taskId: Int) {
+        val atm = getAtm()
+        if (atm != null) {
+            try {
+                val atmCls = Class.forName("android.app.IActivityTaskManager")
+                atmCls.getMethod("removeTask", Int::class.javaPrimitiveType).invoke(atm, taskId)
+                return
+            } catch (_: Throwable) {}
+        }
+        exec("cmd activity remove-task $taskId")
+    }
+
+    /**
+     * Catsla-grade app launch:
+     * 1. If the app ALREADY has an open task (even on display 0, like YouTube or Telegram!),
+     *    transfers it directly to our VirtualDisplay via `IActivityTaskManager.startActivityFromRecents` + `setFocusedTask`!
+     * 2. Otherwise starts its launcher activity directly on `displayId` with `NEW_TASK | RESET_TASK_IF_NEEDED`.
+     */
+    private fun launchOrMoveAppToDisplay(pkg: String) {
+        val allTasks = queryTasks(ourDisplayOnly = false)
+        val existingOnOurs = allTasks.firstOrNull { it.packageName == pkg && it.taskDisplayId == displayId }
+        if (existingOnOurs != null && bringTaskToDisplayFront(existingOnOurs.taskId)) {
+            return
+        }
+        val existingElsewhere = allTasks.firstOrNull { it.packageName == pkg }
+        if (existingElsewhere != null && bringTaskToDisplayFront(existingElsewhere.taskId)) {
+            return
+        }
+
+        val comp = resolveLauncherActivity(pkg)
+        if (comp.isNotBlank()) {
+            exec("am start --display $displayId --windowingMode 1 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n $comp")
+        } else {
+            exec("cmd activity start-activity --display $displayId --windowingMode 1 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 $pkg")
+        }
+    }
+
+    private fun checkEmptyDisplayNow() {
+        if (!running || displayId <= 0 || !hadActiveTaskOnDisplay) return
+        val onOurs = queryTasks(ourDisplayOnly = true)
+        val anyVisible = onOurs.any { it.isVisible }
+        if (onOurs.isEmpty() || !anyVisible) {
+            hadActiveTaskOnDisplay = false
+            pushTasksList()
+            sendFrame(Protocol.encodeServerJson(JSONObject().put("type", "display_empty")))
+        }
+    }
+
+    private fun scheduleEmptyDisplayCheck() {
+        if (!hadActiveTaskOnDisplay) return
+        thread(name = "MangustEmptyCheck", isDaemon = true) {
+            try {
+                Thread.sleep(280)
+                checkEmptyDisplayNow()
+                if (hadActiveTaskOnDisplay) {
+                    Thread.sleep(500)
+                    checkEmptyDisplayNow()
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    private fun startDisplayTaskWatchdog() {
+        thread(name = "MangustTaskWatchdog", isDaemon = true) {
+            while (running) {
+                try {
+                    Thread.sleep(1100)
+                    if (hadActiveTaskOnDisplay) checkEmptyDisplayNow()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
     private fun resolveLauncherActivity(pkg: String): String {
         val out = exec("cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg")
         return out.lines().lastOrNull { it.contains("/") }?.trim() ?: ""
@@ -562,20 +729,21 @@ object ShellDisplayMain {
     }
 
     private fun listTaskIdsOnDisplay(): List<Int> {
-        val out = exec("am stack list")
-        return Regex("""taskId=(\d+)""").findAll(out).mapNotNull { it.groupValues[1].toIntOrNull() }.distinct().toList()
+        val direct = queryTasks(ourDisplayOnly = true).map { it.taskId }
+        if (direct.isNotEmpty()) return direct
+        return emptyList()
     }
 
     private fun pushTasksList() {
-        val out = exec("am stack list")
+        val tasks = queryTasks(ourDisplayOnly = true)
         val arr = JSONArray()
-        for (m in Regex("""taskId=(\d+):\s+([a-zA-Z0-9_.]+)/""").findAll(out)) {
-            val tid = m.groupValues[1].toIntOrNull() ?: continue
-            val pkg = m.groupValues[2]
+        val seen = HashSet<Int>()
+        for (t in tasks) {
+            if (!seen.add(t.taskId)) continue
             arr.put(JSONObject().apply {
-                put("taskId", tid)
-                put("package", pkg)
-                put("label", pkg.substringAfterLast('.'))
+                put("taskId", t.taskId)
+                put("package", t.packageName)
+                put("label", t.packageName.substringAfterLast('.'))
             })
         }
         sendFrame(Protocol.encodeServerJson(JSONObject().apply { put("type", "tasks"); put("items", arr) }))
