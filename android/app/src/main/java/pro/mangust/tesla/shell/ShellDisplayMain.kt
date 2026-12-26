@@ -57,6 +57,7 @@ object ShellDisplayMain {
     @Volatile private var width: Int = 1280
     @Volatile private var height: Int = 720
     @Volatile private var dpi: Int = 200
+    @Volatile private var activeDpi: Int = 200
     @Volatile private var useHevc: Boolean = false
     @Volatile private var bitrateMbps: Int = 8
     @Volatile private var lastError: String = ""
@@ -88,6 +89,7 @@ object ShellDisplayMain {
         width = args.getOrNull(2)?.toIntOrNull() ?: 1280
         height = args.getOrNull(3)?.toIntOrNull() ?: 720
         dpi = args.getOrNull(4)?.toIntOrNull() ?: 200
+        activeDpi = dpi
         useHevc = args.getOrNull(5) == "1"
         bitrateMbps = args.getOrNull(6)?.toIntOrNull() ?: 8
 
@@ -309,7 +311,7 @@ object ShellDisplayMain {
         inputSurface = newSurface
 
         try {
-            vd.resize(w, h, dpi)
+            vd.resize(w, h, activeDpi)
             vd.setSurface(newSurface)
         } catch (e: Exception) {
             System.err.println("MangustShell in-place vd.resize failed: ${unwrap(e).message}")
@@ -913,10 +915,30 @@ object ShellDisplayMain {
         return null
     }
 
+    private fun updateAdaptiveDensity(windowCount: Int) {
+        val target = when {
+            windowCount >= 4 -> (dpi * 0.70f).toInt().coerceIn(120, 150)
+            windowCount == 3 -> (dpi * 0.80f).toInt().coerceIn(130, 175)
+            windowCount == 2 -> (dpi * 0.92f).toInt().coerceIn(140, 210)
+            else -> dpi
+        }
+        if (target == activeDpi) return
+        activeDpi = target
+        val vd = virtualDisplay ?: return
+        val w = (width + 15) and 15.inv()
+        val h = (height + 15) and 15.inv()
+        try {
+            vd.resize(w, h, activeDpi)
+        } catch (e: Exception) {
+            System.err.println("MangustShell adaptive DPI resize note: ${unwrap(e).message}")
+        }
+    }
+
     private fun clearMultiState() {
         multiLayout = 1
         multiPackages.clear()
         multiTaskIds.clear()
+        updateAdaptiveDensity(1)
     }
 
     private fun sendMultiState() {
@@ -965,6 +987,7 @@ object ShellDisplayMain {
         splitRatioX = rx
         splitRatioY = ry
         hadActiveTaskOnDisplay = true
+        updateAdaptiveDensity(clean.size)
 
         val rects = computeMultiRects(clean.size, rx, ry)
         for (i in clean.indices) {
