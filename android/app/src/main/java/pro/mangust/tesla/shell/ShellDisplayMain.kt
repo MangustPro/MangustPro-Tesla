@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
+import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.MediaCodec
@@ -62,6 +63,11 @@ object ShellDisplayMain {
     @Volatile private var lastCodecConfigPacket: ByteArray? = null
     @Volatile private var hadActiveTaskOnDisplay: Boolean = false
     @Volatile private var cachedAtm: Any? = null
+    @Volatile private var splitLeftPkg: String = ""
+    @Volatile private var splitRightPkg: String = ""
+    @Volatile private var splitLeftTaskId: Int = -1
+    @Volatile private var splitRightTaskId: Int = -1
+    @Volatile private var splitActive: Boolean = false
 
     private var outStream: DataOutputStream? = null
     private val outLock = Any()
@@ -487,7 +493,10 @@ object ShellDisplayMain {
             "launch_app" -> {
                 val pkg = json.optString("package")
                 if (pkg.isNotBlank() && displayId > 0) {
-                    launchOrMoveAppToDisplay(pkg)
+                    splitActive = false
+                    splitLeftPkg = ""; splitRightPkg = ""
+                    splitLeftTaskId = -1; splitRightTaskId = -1
+                    launchOrMoveAppToDisplay(pkg, freeform = false)
                     hadActiveTaskOnDisplay = true
                     scheduleKeyframes()
                     pushTasksList()
@@ -497,20 +506,15 @@ object ShellDisplayMain {
                 val first = json.optString("first")
                 val second = json.optString("second")
                 val ratio = json.optDouble("ratio", 0.55).coerceIn(0.25, 0.75)
-                val splitX = (width * ratio).toInt()
-                if (displayId > 0) {
-                    exec("settings put global enable_freeform_support 1")
-                    val c1 = resolveLauncherActivity(first)
-                    val c2 = resolveLauncherActivity(second)
-                    if (c1.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c1")
-                    if (c2.isNotBlank()) exec("am start --display $displayId --windowingMode 5 -n $c2")
-                    hadActiveTaskOnDisplay = true
-                    resizeTopTwoTasks(splitX)
-                    scheduleKeyframes()
-                    pushTasksList()
+                if (displayId > 0 && first.isNotBlank() && second.isNotBlank()) {
+                    launchSplitPair(first, second, ratio)
                 }
             }
-            "split_resize" -> resizeTopTwoTasks((width * json.optDouble("ratio", 0.5).coerceIn(0.25, 0.75)).toInt())
+            "split_resize" -> {
+                val ratio = json.optDouble("ratio", 0.5).coerceIn(0.25, 0.75)
+                applySplitLayout(ratio)
+                scheduleKeyframes()
+            }
             "list_tasks" -> pushTasksList()
             "focus_task" -> {
                 val tid = json.optInt("taskId", -1)
@@ -569,6 +573,7 @@ object ShellDisplayMain {
         val packageName: String,
         val taskDisplayId: Int,
         val isVisible: Boolean,
+        val rawTask: ActivityManager.RunningTaskInfo,
     )
 
     @SuppressLint("PrivateApi")
@@ -616,25 +621,104 @@ object ShellDisplayMain {
             } catch (_: Throwable) {
                 try { item.javaClass.getField("isRunning").getBoolean(item) } catch (_: Throwable) { true }
             }
-            out.add(ShellTaskInfo(item.taskId, pkg, tDisplay, vis))
+            out.add(ShellTaskInfo(item.taskId, pkg, tDisplay, vis, item))
         }
         return out
     }
 
     @SuppressLint("PrivateApi")
-    private fun bringTaskToDisplayFront(taskId: Int): Boolean {
+    private fun setTaskResizeable(taskId: Int) {
+        val atm = getAtm() ?: return
+        try {
+            val atmCls = Class.forName("android.app.IActivityTaskManager")
+            // 3 = RESIZE_MODE_USER_FORCED
+            atmCls.getMethod("setTaskResizeable", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+                .invoke(atm, taskId, 3)
+        } catch (_: Throwable) {}
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun applyWindowBounds(targets: List<Triple<ActivityManager.RunningTaskInfo, Int, Rect>>) {
+        if (targets.isEmpty()) return
+        for ((task, mode, _) in targets) {
+            if (mode == 5) setTaskResizeable(task.taskId)
+        }
+        var applied = false
+        try {
+            val wctCls = Class.forName("android.window.WindowContainerTransaction")
+            val tokenCls = Class.forName("android.window.WindowContainerToken")
+            val orgCls = Class.forName("android.window.WindowOrganizer")
+            val wct = wctCls.getConstructor().newInstance()
+            val organizer = orgCls.getConstructor().newInstance()
+            val tokenField = ActivityManager.RunningTaskInfo::class.java.getField("token")
+            val setMode = wctCls.getMethod("setWindowingMode", tokenCls, Int::class.javaPrimitiveType)
+            val setBounds = wctCls.getMethod("setBounds", tokenCls, Rect::class.java)
+            val reorder = try {
+                wctCls.getMethod("reorder", tokenCls, Boolean::class.javaPrimitiveType)
+            } catch (_: Throwable) { null }
+
+            for ((task, mode, rect) in targets) {
+                val token = tokenField.get(task) ?: continue
+                setMode.invoke(wct, token, mode)
+                setBounds.invoke(wct, token, rect)
+                reorder?.invoke(wct, token, true)
+            }
+            orgCls.getMethod("applyTransaction", wctCls).invoke(organizer, wct)
+            applied = true
+        } catch (t: Throwable) {
+            System.err.println("MangustShell WindowOrganizer note: ${unwrap(t).message}")
+        }
+
+        if (!applied) {
+            val atm = getAtm()
+            if (atm != null) {
+                try {
+                    val atmCls = Class.forName("android.app.IActivityTaskManager")
+                    val resizeM = atmCls.getMethod("resizeTask", Int::class.javaPrimitiveType, Rect::class.java, Int::class.javaPrimitiveType)
+                    for ((task, _, rect) in targets) {
+                        if (!rect.isEmpty) resizeM.invoke(atm, task.taskId, rect, 2)
+                    }
+                    applied = true
+                } catch (_: Throwable) {}
+            }
+        }
+        if (!applied) {
+            for ((task, _, rect) in targets) {
+                if (!rect.isEmpty) {
+                    execArgs("am", "task", "resize", "${task.taskId}", "${rect.left}", "${rect.top}", "${rect.right}", "${rect.bottom}")
+                }
+            }
+        }
+    }
+
+    @SuppressLint("PrivateApi")
+    private fun bringTaskToDisplayFront(taskId: Int, freeform: Boolean = false, bounds: Rect? = null): Boolean {
         val atm = getAtm() ?: return false
         return try {
             val atmCls = Class.forName("android.app.IActivityTaskManager")
-            val opts = ActivityOptions.makeBasic().apply {
+            val optsObj = ActivityOptions.makeBasic().apply {
                 launchDisplayId = displayId
-            }.toBundle()
-            atmCls.getMethod("startActivityFromRecents", Int::class.javaPrimitiveType, Bundle::class.java)
-                .invoke(atm, taskId, opts)
+            }
+            if (freeform) {
+                try {
+                    ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                        .invoke(optsObj, 5)
+                } catch (_: Throwable) {}
+                if (bounds != null && !bounds.isEmpty) {
+                    try { optsObj.setLaunchBounds(bounds) } catch (_: Throwable) {}
+                }
+            } else {
+                try {
+                    ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                        .invoke(optsObj, 1)
+                } catch (_: Throwable) {}
+            }
+            val res = atmCls.getMethod("startActivityFromRecents", Int::class.javaPrimitiveType, Bundle::class.java)
+                .invoke(atm, taskId, optsObj.toBundle()) as? Int ?: 0
             try {
                 atmCls.getMethod("setFocusedTask", Int::class.javaPrimitiveType).invoke(atm, taskId)
             } catch (_: Throwable) {}
-            true
+            res >= 0
         } catch (t: Throwable) {
             System.err.println("MangustShell bringTaskToDisplayFront note: ${unwrap(t).message}")
             false
@@ -651,31 +735,129 @@ object ShellDisplayMain {
                 return
             } catch (_: Throwable) {}
         }
-        exec("cmd activity remove-task $taskId")
+        execArgs("cmd", "activity", "remove-task", "$taskId")
     }
 
     /**
      * Catsla-grade app launch:
-     * 1. If the app ALREADY has an open task (even on display 0, like YouTube or Telegram!),
-     *    transfers it directly to our VirtualDisplay via `IActivityTaskManager.startActivityFromRecents` + `setFocusedTask`!
-     * 2. Otherwise starts its launcher activity directly on `displayId` with `NEW_TASK | RESET_TASK_IF_NEEDED`.
+     * 1. Uses ProcessBuilder directly (ZERO sh -c, so `$HomeActivity` in YouTube/etc. is NEVER corrupted!).
+     * 2. Transfers existing tasks (even on display 0) via IActivityTaskManager.startActivityFromRecents,
+     *    verifying the task actually landed on `displayId` and falling back to direct `am start` if not.
+     * 3. Resets single apps cleanly to fullscreen (`windowingMode = 1`, empty Rect) after Split-Screen.
      */
-    private fun launchOrMoveAppToDisplay(pkg: String) {
+    private fun launchOrMoveAppToDisplay(pkg: String, freeform: Boolean = false, bounds: Rect? = null): ShellTaskInfo? {
+        val winMode = if (freeform) 5 else 1
         val allTasks = queryTasks(ourDisplayOnly = false)
-        val existingOnOurs = allTasks.firstOrNull { it.packageName == pkg && it.taskDisplayId == displayId }
-        if (existingOnOurs != null && bringTaskToDisplayFront(existingOnOurs.taskId)) {
-            return
-        }
-        val existingElsewhere = allTasks.firstOrNull { it.packageName == pkg }
-        if (existingElsewhere != null && bringTaskToDisplayFront(existingElsewhere.taskId)) {
-            return
+        val existing = allTasks.firstOrNull { it.packageName == pkg && it.taskDisplayId == displayId }
+            ?: allTasks.firstOrNull { it.packageName == pkg }
+
+        if (existing != null) {
+            bringTaskToDisplayFront(existing.taskId, freeform = freeform, bounds = bounds)
+            Thread.sleep(160)
+            val moved = queryTasks(ourDisplayOnly = true).firstOrNull { it.packageName == pkg }
+            if (moved != null) {
+                if (!freeform) {
+                    applyWindowBounds(listOf(Triple(moved.rawTask, 1, Rect())))
+                } else if (bounds != null) {
+                    applyWindowBounds(listOf(Triple(moved.rawTask, 5, bounds)))
+                }
+                return moved
+            }
         }
 
         val comp = resolveLauncherActivity(pkg)
         if (comp.isNotBlank()) {
-            exec("am start --display $displayId --windowingMode 1 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 -n $comp")
+            execArgs(
+                "am", "start",
+                "--display", "$displayId",
+                "--windowingMode", "$winMode",
+                "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER",
+                "-f", "0x10200000",
+                "-n", comp
+            )
         } else {
-            exec("cmd activity start-activity --display $displayId --windowingMode 1 -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -f 0x10200000 $pkg")
+            execArgs(
+                "cmd", "activity", "start-activity",
+                "--display", "$displayId",
+                "--windowingMode", "$winMode",
+                "-a", "android.intent.action.MAIN",
+                "-c", "android.intent.category.LAUNCHER",
+                "-f", "0x10200000",
+                pkg
+            )
+        }
+
+        // Wait briefly for the launched task to appear on displayId
+        for (i in 0 until 12) {
+            val found = queryTasks(ourDisplayOnly = true).firstOrNull { it.packageName == pkg }
+            if (found != null) {
+                if (!freeform) {
+                    applyWindowBounds(listOf(Triple(found.rawTask, 1, Rect())))
+                } else if (bounds != null) {
+                    applyWindowBounds(listOf(Triple(found.rawTask, 5, bounds)))
+                }
+                return found
+            }
+            Thread.sleep(100)
+        }
+        return null
+    }
+
+    private fun launchSplitPair(firstPkg: String, secondPkg: String, ratio: Double) {
+        execArgs("settings", "put", "global", "enable_freeform_support", "1")
+        execArgs("settings", "put", "global", "force_resizable_activities", "1")
+        splitLeftPkg = firstPkg
+        splitRightPkg = secondPkg
+        splitActive = true
+        hadActiveTaskOnDisplay = true
+
+        val splitX = (width * ratio).toInt().coerceIn(200, width - 200)
+        val leftRect = Rect(0, 0, splitX, height)
+        val rightRect = Rect(splitX, 0, width, height)
+
+        val t1 = launchOrMoveAppToDisplay(firstPkg, freeform = true, bounds = leftRect)
+        val t2 = launchOrMoveAppToDisplay(secondPkg, freeform = true, bounds = rightRect)
+        splitLeftTaskId = t1?.taskId ?: -1
+        splitRightTaskId = t2?.taskId ?: -1
+
+        // Re-apply atomic side-by-side transaction after both activities settle so neither overlaps
+        applySplitLayout(ratio)
+        thread(name = "MangustSplitSettle", isDaemon = true) {
+            try {
+                Thread.sleep(350)
+                if (running && splitActive) applySplitLayout(ratio)
+                Thread.sleep(500)
+                if (running && splitActive) applySplitLayout(ratio)
+            } catch (_: Exception) {}
+        }
+        scheduleKeyframes()
+        pushTasksList()
+    }
+
+    private fun applySplitLayout(ratio: Double) {
+        if (displayId <= 0) return
+        val splitX = (width * ratio).toInt().coerceIn(200, width - 200)
+        val leftRect = Rect(0, 0, splitX, height)
+        val rightRect = Rect(splitX, 0, width, height)
+
+        val onOurs = queryTasks(ourDisplayOnly = true)
+        val leftTask = onOurs.firstOrNull { it.taskId == splitLeftTaskId || (splitLeftPkg.isNotBlank() && it.packageName == splitLeftPkg) }
+            ?: onOurs.getOrNull(0)
+        val rightTask = onOurs.firstOrNull { (it.taskId == splitRightTaskId || (splitRightPkg.isNotBlank() && it.packageName == splitRightPkg)) && it.taskId != leftTask?.taskId }
+            ?: onOurs.firstOrNull { it.taskId != leftTask?.taskId }
+
+        val batch = mutableListOf<Triple<ActivityManager.RunningTaskInfo, Int, Rect>>()
+        if (leftTask != null) {
+            splitLeftTaskId = leftTask.taskId
+            batch.add(Triple(leftTask.rawTask, 5, leftRect))
+        }
+        if (rightTask != null) {
+            splitRightTaskId = rightTask.taskId
+            batch.add(Triple(rightTask.rawTask, 5, rightRect))
+        }
+        if (batch.isNotEmpty()) {
+            applyWindowBounds(batch)
         }
     }
 
@@ -716,7 +898,7 @@ object ShellDisplayMain {
     }
 
     private fun resolveLauncherActivity(pkg: String): String {
-        val out = exec("cmd package resolve-activity --brief -c android.intent.category.LAUNCHER $pkg")
+        val out = execArgs("cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", pkg)
         return out.lines().lastOrNull { it.contains("/") }?.trim() ?: ""
     }
 
@@ -802,6 +984,13 @@ object ShellDisplayMain {
             } catch (_: Exception) {}
         }
     }
+
+    private fun execArgs(vararg args: String): String = try {
+        val p = ProcessBuilder(*args).redirectErrorStream(true).start()
+        val text = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        text
+    } catch (_: Exception) { "" }
 
     private fun exec(cmd: String): String = try {
         val p = Runtime.getRuntime().exec(arrayOf("sh", "-c", cmd))

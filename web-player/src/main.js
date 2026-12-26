@@ -231,6 +231,8 @@ function handleServerJson(msg) {
         }
         sendResize();
         if (runtime.pendingLaunchAfterVideo) {
+          runtime.pendingLaunchAfterVideo = false;
+          setStreamView(true);
           sendControl({ cmd: 'request_keyframe' });
         }
       } else if (msg.error) {
@@ -460,13 +462,13 @@ function launchShortcut(id) {
     runtime.activeSplit = { ratio: pair.ratio || 0.55 };
     runtime.pendingLaunchAfterVideo = !runtime.shellReady;
     sendControl({ cmd: 'launch_pair', first: pair.first, second: pair.second, ratio: pair.ratio || 0.55 });
-    if (runtime.shellReady) setStreamView(true);
+    setStreamView(true);
     return;
   }
   runtime.activeSplit = null;
   runtime.pendingLaunchAfterVideo = !runtime.shellReady;
   sendControl({ cmd: 'launch_app', package: id });
-  if (runtime.shellReady) setStreamView(true);
+  setStreamView(true);
 }
 
 function randomAlphaNum(len = 12) {
