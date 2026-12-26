@@ -32,9 +32,9 @@ export class WidgetsController {
   #nbu = { usd: '—', eur: '—', pln: '—', updated: '' };
   #lastFetch = 0;
 
-  async refreshExternal(lat = 50.4501, lon = 30.5234) {
+  async refreshExternal(lat = 50.4501, lon = 30.5234, force = false) {
     const now = Date.now();
-    if (now - this.#lastFetch < 10 * 60 * 1000) return;
+    if (!force && now - this.#lastFetch < 10 * 60 * 1000) return;
     this.#lastFetch = now;
 
     fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(3)}&longitude=${lon.toFixed(3)}&current=temperature_2m,weather_code`)

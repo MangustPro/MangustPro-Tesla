@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer" />
   <title>MangustPro · Web Player</title>
   <link rel="icon" href="./brand.svg" type="image/svg+xml" />
-  <script type="module" crossorigin src="./assets/index-D7Beyk-p.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-Qbpf96IS.css">
+  <script type="module" crossorigin src="./assets/index-BBmATSkO.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-B8WWEc00.css">
 </head>
 <body class="state-disconnected">
   <main id="screen" aria-label="Екран MangustPro">
@@ -22,6 +22,7 @@
       <div class="split-quick-bar">
         <button type="button" id="btnSplitSwap" title="Поміняти місцями (ліво ↔ право)">⇄</button>
         <button type="button" id="btnSplitReset" title="50 / 50">50</button>
+        <button type="button" id="btnSplitExpand" title="Розгорнути на весь екран">⤢</button>
       </div>
     </div>
     <div id="splitDividerH" class="split-divider-h" hidden role="separator" aria-orientation="horizontal" aria-label="Змінити висоту вікон">
@@ -223,6 +224,21 @@
               <p class="muted">Оберіть до 7 віджетів та їхній розмір (компактний або розширений).</p>
               <button type="button" id="btnEditWidgets" class="glass-btn accent">Налаштувати віджети</button>
             </article>
+
+            <article class="glass-card">
+              <h3>Якість потоку та масштаб (Live)</h3>
+              <p class="muted">Змінюйте бітрейт і щільність інтерфейсу Android на льоту прямо з екрана Tesla.</p>
+              <div class="row-actions">
+                <button type="button" class="glass-btn" data-qbitrate="4" style="height:36px;font-size:12.5px">4 Мбіт/с (4G)</button>
+                <button type="button" class="glass-btn accent" data-qbitrate="8" style="height:36px;font-size:12.5px">8 Мбіт/с</button>
+                <button type="button" class="glass-btn" data-qbitrate="12" style="height:36px;font-size:12.5px">12 Мбіт/с (HD)</button>
+              </div>
+              <div class="row-actions">
+                <button type="button" class="glass-btn" data-qdpi="160" style="height:34px;font-size:12px">Дрібніше (160)</button>
+                <button type="button" class="glass-btn" data-qdpi="200" style="height:34px;font-size:12px">Стандарт (200)</button>
+                <button type="button" class="glass-btn" data-qdpi="240" style="height:34px;font-size:12px">Крупніше (240)</button>
+              </div>
+            </article>
           </div>
         </div>
       </div>
@@ -277,6 +293,10 @@
         <button type="button" data-edge="tasks" title="Відкриті">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>
           <span>Вікна</span>
+        </button>
+        <button type="button" data-edge="audio" id="btnEdgeAudio" title="Звук з Android у браузер">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
+          <span id="edgeAudioLabel">Звук: Вимк</span>
         </button>
         <button type="button" data-edge="keyboard" title="Клавіатура">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 15h8"/></svg>

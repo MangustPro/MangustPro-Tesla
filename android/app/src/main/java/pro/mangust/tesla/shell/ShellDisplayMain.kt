@@ -7,9 +7,12 @@ import android.content.Context
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioFormat
+import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -60,6 +63,9 @@ object ShellDisplayMain {
     @Volatile private var activeDpi: Int = 200
     @Volatile private var useHevc: Boolean = false
     @Volatile private var bitrateMbps: Int = 8
+    @Volatile private var audioStreaming: Boolean = false
+    private var audioRecord: AudioRecord? = null
+    private var audioOpus: MediaCodec? = null
     @Volatile private var lastError: String = ""
     @Volatile private var lastCodecConfigPacket: ByteArray? = null
     @Volatile private var hadActiveTaskOnDisplay: Boolean = false
@@ -574,6 +580,39 @@ object ShellDisplayMain {
                     applyMultiLayout(splitRatioX, splitRatioY, changeModes = true)
                     scheduleKeyframes()
                 }
+            }
+            "expand_main" -> {
+                val mainPkg = multiPackages.firstOrNull()
+                    ?: queryTasks(ourDisplayOnly = true).firstOrNull()?.packageName
+                if (!mainPkg.isNullOrBlank() && displayId > 0) {
+                    lastLaunchAtMs = System.currentTimeMillis()
+                    clearMultiState()
+                    launchOrMoveAppToDisplay(mainPkg, freeform = false)
+                    hadActiveTaskOnDisplay = true
+                    sendMultiState()
+                    scheduleKeyframes()
+                    pushTasksList()
+                }
+            }
+            "set_audio" -> {
+                val enable = json.optBoolean("enabled", false)
+                val opus = json.optBoolean("opus", true)
+                if (enable) startRemoteSubmixAudio(opus) else stopRemoteSubmixAudio()
+            }
+            "set_quality" -> {
+                val newMbps = json.optInt("bitrateMbps", bitrateMbps).coerceIn(2, 16)
+                val newDpi = json.optInt("dpi", dpi).coerceIn(120, 320)
+                if (newMbps != bitrateMbps) {
+                    bitrateMbps = newMbps
+                    try {
+                        codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bitrateMbps * 1_000_000) })
+                    } catch (_: Exception) {}
+                }
+                if (newDpi != dpi) {
+                    dpi = newDpi
+                    updateAdaptiveDensity(multiLayout)
+                }
+                scheduleKeyframes()
             }
             "split_resize", "multi_resize" -> {
                 val rx = json.optDouble("ratioX", json.optDouble("ratio", splitRatioX)).coerceIn(0.25, 0.75)
@@ -1174,7 +1213,122 @@ object ShellDisplayMain {
         text
     } catch (_: Exception) { "" }
 
+    @SuppressLint("MissingPermission", "NewApi")
+    private fun startRemoteSubmixAudio(useOpus: Boolean) {
+        stopRemoteSubmixAudio()
+        try {
+            val sampleRate = 48_000
+            val channelMask = AudioFormat.CHANNEL_IN_STEREO
+            val encoding = AudioFormat.ENCODING_PCM_16BIT
+            val fmt = AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setChannelMask(channelMask)
+                .setEncoding(encoding)
+                .build()
+            val minBuf = AudioRecord.getMinBufferSize(sampleRate, channelMask, encoding).coerceAtLeast(3840)
+            val recBuilder = AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX)
+                .setAudioFormat(fmt)
+                .setBufferSizeInBytes(minBuf * 8)
+            try {
+                AudioRecord.Builder::class.java
+                    .getMethod("setContext", Context::class.java)
+                    .invoke(recBuilder, getShellContext())
+            } catch (_: Throwable) {}
+            val rec = recBuilder.build()
+            if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                rec.release()
+                sendFrame(Protocol.encodeServerJson(JSONObject().apply {
+                    put("type", "audio_status"); put("active", false); put("message", "REMOTE_SUBMIX недоступний на цій прошивці")
+                }))
+                return
+            }
+
+            val frameBytes = 3840 // 20 ms stereo 48kHz 16-bit
+            var opusEnc: MediaCodec? = null
+            if (useOpus) {
+                try {
+                    val opusFmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_OPUS, sampleRate, 2).apply {
+                        setInteger(MediaFormat.KEY_BIT_RATE, 96_000)
+                        setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, frameBytes * 2)
+                    }
+                    opusEnc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS).apply {
+                        configure(opusFmt, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                        start()
+                    }
+                } catch (_: Exception) {
+                    opusEnc = null
+                }
+            }
+
+            audioRecord = rec
+            audioOpus = opusEnc
+            audioStreaming = true
+            rec.startRecording()
+
+            sendFrame(Protocol.encodeServerJson(JSONObject().apply {
+                put("type", "audio_status")
+                put("active", true)
+                put("codec", if (opusEnc != null) "Opus 96k" else "PCM16")
+            }))
+
+            thread(name = "MangustShellAudio", isDaemon = true) {
+                val buf = ByteArray(frameBytes)
+                val info = MediaCodec.BufferInfo()
+                while (running && audioStreaming && audioRecord === rec) {
+                    val read = try { rec.read(buf, 0, buf.size) } catch (_: Exception) { -1 }
+                    if (read <= 0) continue
+                    val tsUs = System.nanoTime() / 1000L
+                    if (opusEnc != null) {
+                        try {
+                            val inIdx = opusEnc.dequeueInputBuffer(5000L)
+                            if (inIdx >= 0) {
+                                opusEnc.getInputBuffer(inIdx)?.apply { clear(); put(buf, 0, read) }
+                                opusEnc.queueInputBuffer(inIdx, 0, read, tsUs, 0)
+                            }
+                            while (true) {
+                                val outIdx = opusEnc.dequeueOutputBuffer(info, 0L)
+                                if (outIdx < 0) break
+                                val outBuf = opusEnc.getOutputBuffer(outIdx)
+                                if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    outBuf.position(info.offset)
+                                    outBuf.limit(info.offset + info.size)
+                                    val encoded = ByteArray(info.size)
+                                    outBuf.get(encoded)
+                                    sendFrame(Protocol.encodeAudioFrame(isOpus = true, info.presentationTimeUs, encoded))
+                                }
+                                opusEnc.releaseOutputBuffer(outIdx, false)
+                            }
+                        } catch (_: Exception) {}
+                    } else {
+                        val slice = if (read == buf.size) buf.copyOf() else buf.copyOf(read)
+                        sendFrame(Protocol.encodeAudioFrame(isOpus = false, tsUs, slice))
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            System.err.println("MangustShell audio error: ${unwrap(t).message}")
+            sendFrame(Protocol.encodeServerJson(JSONObject().apply {
+                put("type", "audio_status"); put("active", false); put("message", "Помилка аудіо: ${unwrap(t).message}")
+            }))
+        }
+    }
+
+    private fun stopRemoteSubmixAudio() {
+        audioStreaming = false
+        try { audioRecord?.stop() } catch (_: Exception) {}
+        try { audioRecord?.release() } catch (_: Exception) {}
+        audioRecord = null
+        try { audioOpus?.stop() } catch (_: Exception) {}
+        try { audioOpus?.release() } catch (_: Exception) {}
+        audioOpus = null
+        sendFrame(Protocol.encodeServerJson(JSONObject().apply {
+            put("type", "audio_status"); put("active", false)
+        }))
+    }
+
     private fun stopEncoderAndDisplay() {
+        stopRemoteSubmixAudio()
         try { virtualDisplay?.release() } catch (_: Exception) {}
         virtualDisplay = null
         try { codec?.stop() } catch (_: Exception) {}

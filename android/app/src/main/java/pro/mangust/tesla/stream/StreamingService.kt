@@ -252,6 +252,13 @@ class StreamingService : Service() {
         if (shellClient.active) {
             shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "request_keyframe")))
             shellClient.sendToShell(Protocol.encodeControlJson(JSONObject().put("cmd", "list_tasks")))
+            if (settings.autoPlayMusic) {
+                // Send KEYCODE_MEDIA_PLAY (126) on connect if user enabled auto-play music
+                val playKey = ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).apply {
+                    put(Protocol.KEY_EVENT); put(2.toByte()); putShort(126)
+                }.array()
+                shellClient.sendToShell(playKey)
+            }
         }
         sendInstalledApps(client)
         broadcastPhoneBattery()
@@ -315,7 +322,7 @@ class StreamingService : Service() {
 
     private fun handleControlJson(client: StreamClient, rawPacket: ByteArray, json: JSONObject) {
         val cmd = json.optString("cmd")
-        if (cmd in setOf("request_keyframe", "launch_app", "launch_pair", "launch_multi", "add_split_right", "add_window", "swap_split", "split_resize", "multi_resize", "list_tasks", "focus_task", "close_task", "close_all_tasks")) {
+        if (cmd in setOf("request_keyframe", "launch_app", "launch_pair", "launch_multi", "add_split_right", "add_window", "swap_split", "expand_main", "split_resize", "multi_resize", "set_audio", "set_quality", "list_tasks", "focus_task", "close_task", "close_all_tasks")) {
             if (shellClient.active) {
                 shellClient.sendToShell(rawPacket)
                 if (cmd == "launch_pair") {

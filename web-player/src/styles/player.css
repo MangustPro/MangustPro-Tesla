@@ -57,16 +57,17 @@ html, body {
   background: #000;
 }
 
-/* Smart Split-screen divider with tactile glass pill & quick-action controls */
+/* Smart Split-screen divider with generous 38px finger touch hitbox for Tesla screen */
 .split-divider {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 55%;
-  width: 26px;
-  margin-left: -13px;
+  width: 38px;
+  margin-left: -19px;
   z-index: 26;
   cursor: col-resize;
+  touch-action: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -153,16 +154,17 @@ html, body {
 }
 .split-quick-bar button:hover { background: rgba(59, 130, 246, 0.85); }
 
-/* Horizontal Split Divider for 3-window (1+2) and 4-window (2x2) Multi-Screen */
+/* Horizontal Split Divider for 3-window (1+2) and 4-window (2x2) Multi-Screen (38px touch target) */
 .split-divider-h {
   position: absolute;
   left: 55%;
   right: 0;
   top: 50%;
-  height: 24px;
-  margin-top: -12px;
+  height: 38px;
+  margin-top: -19px;
   z-index: 25;
   cursor: row-resize;
+  touch-action: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -981,6 +983,8 @@ body.mode-stream .launcher-overlay {
 }
 .edge-actions button span { font-size: 10.5px; color: var(--muted); }
 .edge-actions button:hover { background: rgba(255, 255, 255, 0.16); }
+.edge-actions button.edge-active { background: rgba(94, 227, 151, 0.22); border: 1px solid rgba(94, 227, 151, 0.45); }
+.edge-actions button.edge-active span { color: #86efac; }
 .edge-favorites { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 
 .drive-tools {

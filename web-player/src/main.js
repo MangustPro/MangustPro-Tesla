@@ -101,6 +101,8 @@ const runtime = {
     history: [],
   },
   activeSplit: null,
+  audioStreaming: false,
+  gpsWeatherUpdated: false,
 };
 
 const audio = new MangustAudio();
@@ -344,6 +346,16 @@ function handleServerJson(msg) {
     case 'voice_status':
       $('voiceStatus').textContent = msg.text || '';
       break;
+    case 'audio_status': {
+      runtime.audioStreaming = Boolean(msg.active);
+      const lbl = $('edgeAudioLabel');
+      const btn = $('btnEdgeAudio');
+      if (lbl) lbl.textContent = runtime.audioStreaming ? 'Звук: Увімк' : 'Звук: Вимк';
+      if (btn) btn.classList.toggle('edge-active', runtime.audioStreaming);
+      if (msg.message) showToast(msg.message);
+      else if (runtime.audioStreaming) showToast(`Звук Android увімкнено (${msg.codec || 'Audio'})`);
+      break;
+    }
   }
 }
 
@@ -557,6 +569,14 @@ function setupSplitDivider() {
     s.ratioY = 0.5;
     updateSplitDivider();
     emitResize();
+  };
+  const expandBtn = $('btnSplitExpand');
+  if (expandBtn) expandBtn.onclick = (e) => {
+    e.stopPropagation();
+    runtime.activeSplit = null;
+    updateSplitDivider();
+    sendControl({ cmd: 'expand_main' });
+    showToast('Розгорнуто на весь екран');
   };
 }
 
@@ -1122,6 +1142,10 @@ function startBrowserGps() {
       if (distM > 2 && accuracy < 45) addTripStep(distM / 1000, dt, speed >= 0 ? speed * 3.6 : (distM / dt) * 3.6);
     }
     lastGps = { lat, lon, time: now };
+    if (!runtime.gpsWeatherUpdated && Number.isFinite(lat) && Number.isFinite(lon)) {
+      runtime.gpsWeatherUpdated = true;
+      widgets.refreshExternal(lat, lon, true);
+    }
     runtime.trip.source = `Браузер (±${Math.round(accuracy)}м)`;
     $('driveGpsStatus').hidden = false;
     $('driveGpsStatus').textContent = `GPS · ${runtime.trip.source}`;
@@ -1488,6 +1512,12 @@ function bindUi() {
       if (act === 'home') { setStreamView(false); $('driveBackdrop').hidden = true; }
       else if (act === 'back') { transport.sendBinary(androidKeyPacket(2, 4)); $('driveBackdrop').hidden = true; }
       else if (act === 'split') { $('driveBackdrop').hidden = true; openQuickSplitModal(); }
+      else if (act === 'audio') {
+        $('driveBackdrop').hidden = true;
+        audio.ensureContext();
+        const next = !runtime.audioStreaming;
+        sendControl({ cmd: 'set_audio', enabled: next, opus: true });
+      }
       else if (act === 'tasks') openAppDrawer('tasks');
       else openDrivePanel(act);
     });
@@ -1540,6 +1570,44 @@ function bindUi() {
     const map = { prev: 88, playpause: 85, next: 87 };
     transport.sendBinary(androidKeyPacket(2, map[btn.dataset.media]));
   }));
+
+  document.querySelectorAll('[data-qbitrate]').forEach((btn) => {
+    btn.onclick = () => {
+      const mbps = Number(btn.dataset.qbitrate);
+      document.querySelectorAll('[data-qbitrate]').forEach((x) => x.classList.toggle('accent', x === btn));
+      sendControl({ cmd: 'set_quality', bitrateMbps: mbps });
+      showToast(`Бітрейт потоку: ${mbps} Мбіт/с`);
+    };
+  });
+  document.querySelectorAll('[data-qdpi]').forEach((btn) => {
+    btn.onclick = () => {
+      const dpi = Number(btn.dataset.qdpi);
+      document.querySelectorAll('[data-qdpi]').forEach((x) => x.classList.toggle('accent', x === btn));
+      sendControl({ cmd: 'set_quality', dpi });
+      showToast(`Масштаб інтерфейсу: ${dpi} DPI`);
+    };
+  });
+
+  // Touch swipe left/right on Home screen to switch pages smoothly on Tesla touchscreen
+  const iconsStage = document.querySelector('.icons-stage');
+  if (iconsStage) {
+    let swipeX = null;
+    iconsStage.addEventListener('pointerdown', (e) => { swipeX = e.clientX; });
+    iconsStage.addEventListener('pointerup', (e) => {
+      if (swipeX == null) return;
+      const dx = e.clientX - swipeX;
+      swipeX = null;
+      if (Math.abs(dx) < 60) return;
+      const totalPages = Math.max(1, Math.ceil(saved.home.length / 12));
+      if (dx < 0 && runtime.currentPage < totalPages - 1) {
+        runtime.currentPage++;
+        renderHome();
+      } else if (dx > 0 && runtime.currentPage > 0) {
+        runtime.currentPage--;
+        renderHome();
+      }
+    });
+  }
 
   window.addEventListener('resize', () => { if (runtime.connected) sendResize(); });
   document.addEventListener('visibilitychange', () => {
