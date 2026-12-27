@@ -103,8 +103,11 @@ export function mountEngineStudio(engineSynth, hooks = {}) {
     const startAng = Math.PI * 0.78;
     const endAng = Math.PI * 2.22;
     const span = endAng - startAng;
-    const rpmNorm = Math.max(0, Math.min(1.03, s.rpm / Math.max(1, s.redline)));
-    const curAng = startAng + span * Math.min(1, rpmNorm);
+    const maxK = Math.ceil(s.redline / 1000);
+    const scaleMax = maxK * 1000;
+    const rpmNorm = Math.max(0, Math.min(1.0, s.rpm / Math.max(1, scaleMax)));
+    const redStartFrac = Math.max(0.75, (s.redline * 0.88) / scaleMax);
+    const curAng = startAng + span * rpmNorm;
 
     // Exhaust backfire glow aura
     if (s.flameLevel > 0.05) {
@@ -148,13 +151,30 @@ export function mountEngineStudio(engineSynth, hooks = {}) {
     ctx.lineWidth = r * 0.11;
     ctx.stroke();
 
-    // Redline zone arc (last 14% of gauge)
-    const redStart = startAng + span * 0.86;
+    // Redline zone arc
+    const redStart = startAng + span * redStartFrac;
     ctx.beginPath();
     ctx.arc(cx, cy, r, redStart, endAng);
-    ctx.strokeStyle = 'rgba(239,68,68,0.34)';
+    ctx.strokeStyle = 'rgba(239,68,68,0.38)';
     ctx.lineWidth = r * 0.11;
     ctx.stroke();
+
+    // Precision minor tick marks along inner rim
+    const stepK = maxK > 12 ? 2 : 1;
+    const subTicks = maxK * 2;
+    for (let i = 0; i <= subTicks; i++) {
+      const f = i / subTicks;
+      const a = startAng + span * f;
+      const isMajor = (i % (stepK * 2)) === 0;
+      const r1 = r * (isMajor ? 0.88 : 0.905);
+      const r2 = r * 0.935;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      ctx.strokeStyle = f >= redStartFrac ? 'rgba(248,113,113,0.72)' : (isMajor ? 'rgba(255,255,255,0.42)' : 'rgba(255,255,255,0.16)');
+      ctx.lineWidth = isMajor ? Math.max(2, r * 0.012) : Math.max(1, r * 0.007);
+      ctx.stroke();
+    }
 
     // Active RPM progress arc
     if (s.running && rpmNorm > 0.01) {
@@ -165,26 +185,24 @@ export function mountEngineStudio(engineSynth, hooks = {}) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, startAng, curAng);
       ctx.strokeStyle = arcGrad;
-      ctx.shadowColor = rpmNorm > 0.86 ? '#ef4444' : (p.accent || '#ff5e2b');
+      ctx.shadowColor = rpmNorm >= redStartFrac ? '#ef4444' : (p.accent || '#ff5e2b');
       ctx.shadowBlur = 18 * dpr;
       ctx.lineWidth = r * 0.11;
       ctx.stroke();
       ctx.shadowBlur = 0;
     }
 
-    // RPM numeric ticks (0 .. redline/1000)
-    const maxK = Math.ceil(s.redline / 1000);
-    const stepK = maxK > 12 ? 2 : 1;
+    // RPM numeric ticks (0 .. maxK, strictly equidistant!)
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let k = 0; k <= maxK; k += stepK) {
-      const frac = Math.min(1, (k * 1000) / s.redline);
+      const frac = k / maxK;
       const a = startAng + span * frac;
-      const tx = cx + Math.cos(a) * (r * 0.78);
-      const ty = cy + Math.sin(a) * (r * 0.78);
-      const isRed = frac >= 0.86;
-      ctx.fillStyle = isRed ? '#f87171' : 'rgba(255,255,255,0.68)';
-      ctx.font = `700 ${Math.round(r * 0.11)}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      const tx = cx + Math.cos(a) * (r * 0.74);
+      const ty = cy + Math.sin(a) * (r * 0.74);
+      const isRed = frac >= redStartFrac;
+      ctx.fillStyle = isRed ? '#f87171' : 'rgba(255,255,255,0.72)';
+      ctx.font = `700 ${Math.round(r * 0.108)}px -apple-system, BlinkMacSystemFont, sans-serif`;
       ctx.fillText(String(k), tx, ty);
     }
 
