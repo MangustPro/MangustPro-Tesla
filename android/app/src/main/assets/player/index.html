@@ -7,8 +7,8 @@
   <meta name="referrer" content="no-referrer" />
   <title>MangustPro · Web Player</title>
   <link rel="icon" href="./brand.svg" type="image/svg+xml" />
-  <script type="module" crossorigin src="./assets/index-DWQGkUg3.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-DMapD230.css">
+  <script type="module" crossorigin src="./assets/index-0qr4q6WW.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DAuwKK5y.css">
 </head>
 <body class="state-disconnected">
   <main id="screen" aria-label="Екран MangustPro">
@@ -74,6 +74,10 @@
         </button>
 
         <div class="status-right">
+          <button type="button" id="btnTopEngine" class="engine-status-pill" title="MangustPro Engine Sound Studio">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 12l5-5"/><circle cx="12" cy="12" r="2"/></svg>
+            <span id="topEngineLabel">Двигун</span>
+          </button>
           <button type="button" id="btnConnStatus" class="status-meta" title="Стан підключення">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M5 12.55a11 11 0 0 1 14.08 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>
             <span id="statusWifiLabel">Очікування</span>
@@ -350,20 +354,30 @@
       </section>
 
       <section class="drive-card" data-drive-panel="engine" hidden>
-        <h2>Звук двигуна</h2>
+        <h2>MangustPro Engine Studio</h2>
+        <p id="engineStatus" class="muted">10 суперкарів · Віртуальна КПП · Простріли · G-сенсор телефона · 0 ₴.</p>
+        <button type="button" id="btnOpenEngineStudio" class="glass-btn accent" style="height:48px;font-size:15px">🏎️ Відкрити Тахометр і Студію</button>
         <fieldset id="engineChoices" class="radio-grid">
           <label><input type="radio" name="engineTone" value="off" checked /><span>Вимкнено</span></label>
-          <label><input type="radio" name="engineTone" value="v8" /><span>V8 Muscle</span></label>
-          <label><input type="radio" name="engineTone" value="sport" /><span>Спорт</span></label>
-          <label><input type="radio" name="engineTone" value="turbo" /><span>Турбо</span></label>
-          <label><input type="radio" name="engineTone" value="space" /><span>Космос</span></label>
+          <label><input type="radio" name="engineTone" value="rs6_v8" /><span>RS6 V8 Biturbo</span></label>
+          <label><input type="radio" name="engineTone" value="gt3_flat6" /><span>911 GT3 Flat-6</span></label>
+          <label><input type="radio" name="engineTone" value="huracan_v10" /><span>Huracán V10</span></label>
+          <label><input type="radio" name="engineTone" value="ferrari_v12" /><span>Ferrari V12</span></label>
+          <label><input type="radio" name="engineTone" value="supra_i6" /><span>Supra / M3 Turbo</span></label>
+          <label><input type="radio" name="engineTone" value="rs3_i5" /><span>RS3 Inline-5</span></label>
+          <label><input type="radio" name="engineTone" value="hellcat_v8" /><span>Hellcat V8 SC</span></label>
+          <label><input type="radio" name="engineTone" value="rally_b4" /><span>WRX Rally</span></label>
+          <label><input type="radio" name="engineTone" value="f1_v10" /><span>F1 V10 18K</span></label>
+          <label><input type="radio" name="engineTone" value="taycan_ev" /><span>Cyber EV</span></label>
         </fieldset>
         <label class="field">
-          <span>Гучність</span>
-          <input type="range" id="engineVolume" min="0" max="100" value="45" />
+          <span>Гучність вихлопу</span>
+          <input type="range" id="engineVolume" min="0" max="100" value="55" />
         </label>
-        <p id="engineStatus" class="muted">Оберіть тембр — звук реагуватиме на швидкість авто.</p>
-        <button type="button" id="btnEnginePreview" class="glass-btn accent" disabled>Перевірити звук</button>
+        <div class="row-actions">
+          <button type="button" id="btnEnginePreview" class="glass-btn accent" style="flex:1" disabled>🔥 Газ (Rev)</button>
+          <button type="button" id="btnEngineStopQuick" class="glass-btn danger" style="height:42px;padding:0 14px">Стоп</button>
+        </div>
       </section>
 
       <section class="drive-card" data-drive-panel="voice" hidden>
@@ -441,6 +455,121 @@
         </div>
       </section>
     </aside>
+
+    <!-- Fullscreen MangustPro Engine Sound Studio Cockpit -->
+    <section id="engineStudioOverlay" class="es-overlay" hidden aria-label="MangustPro Engine Sound Studio">
+      <div class="es-shell">
+        <header class="es-header">
+          <div class="es-brand">
+            <div class="es-logo-mark">M</div>
+            <div>
+              <strong id="esActiveTitle">Audi RS6 / AMG V8 · 630 к.с.</strong>
+              <span class="es-subtitle">MangustPro Engine Studio · 100% Free</span>
+            </div>
+          </div>
+          <div class="es-header-right">
+            <span id="esSensorBadge" class="es-sensor-pill">GPS Телеметрія + Педаль</span>
+            <button type="button" id="esCalibrateImu" class="glass-btn" style="height:36px;padding:0 12px;font-size:12px" title="Калібрувати G-сенсор телефона">◎ Калібрувати G</button>
+            <button type="button" id="esCloseBtn" class="glass-btn" style="height:36px;padding:0 14px;font-size:13px">Згорнути у фон ✕</button>
+          </div>
+        </header>
+
+        <div class="es-body">
+          <!-- Left / Center: 60 FPS Sport Tachometer + Pedals / Paddles -->
+          <div class="es-cockpit-stage">
+            <div class="es-tach-wrap">
+              <canvas id="engineTachCanvas" aria-label="Спортивний тахометр"></canvas>
+            </div>
+
+            <div class="es-pedals-bar">
+              <button type="button" id="esShiftDown" class="es-paddle" title="Знизити передачу (Q / ↓)">
+                <span>−</span><small>DOWNSHIFT</small>
+              </button>
+
+              <button type="button" id="esStartBtn" class="es-start-btn" title="Запустити / заглушити двигун">
+                <span>START</span><strong>ENGINE</strong>
+              </button>
+
+              <button type="button" id="esGasPedal" class="es-gas-pedal" title="Тримайте або тягніть вверх (Space / W)">
+                <div class="es-gas-fill"></div>
+                <strong>ГАЗ / REV</strong>
+                <small>Тримай · Space / W</small>
+              </button>
+
+              <button type="button" id="esLaunchBtn" class="es-launch-btn" title="2-Step Launch Control (L)">
+                <strong>LAUNCH</strong>
+                <small>2-Step</small>
+              </button>
+
+              <button type="button" id="esShiftUp" class="es-paddle" title="Підвищити передачу (E / ↑)">
+                <span>+</span><small>UPSHIFT</small>
+              </button>
+            </div>
+          </div>
+
+          <!-- Right: Tuning & 10-Supercar Garage -->
+          <div class="es-controls-col">
+            <div class="es-section">
+              <div class="es-sec-head">
+                <span>Гараж двигунів (10 суперкарів)</span>
+                <span class="es-free-tag">PRO · 0 ₴</span>
+              </div>
+              <div id="esEngineCarousel" class="es-car-grid"></div>
+            </div>
+
+            <div class="es-tuning-grid">
+              <div class="es-tune-box">
+                <span class="es-tune-label">Коробка передач</span>
+                <div class="es-seg-row">
+                  <button type="button" data-es-trans="comfort">Авто</button>
+                  <button type="button" data-es-trans="sport" class="active">Sport+</button>
+                  <button type="button" data-es-trans="manual">Ручна (M)</button>
+                </div>
+              </div>
+
+              <div class="es-tune-box">
+                <span class="es-tune-label">Клапан вихлопу</span>
+                <div class="es-seg-row">
+                  <button type="button" data-es-valve="comfort">Комфорт</button>
+                  <button type="button" data-es-valve="sport" class="active">Спорт</button>
+                  <button type="button" data-es-valve="open">Race Open</button>
+                </div>
+              </div>
+
+              <div class="es-tune-box">
+                <span class="es-tune-label">Простріли (Попкорн / Burbles)</span>
+                <div class="es-seg-row">
+                  <button type="button" data-es-pops="off">Вимк</button>
+                  <button type="button" data-es-pops="sport" class="active">Спорт</button>
+                  <button type="button" data-es-pops="race">Akrapovič 🔥</button>
+                </div>
+              </div>
+
+              <div class="es-tune-box">
+                <span class="es-tune-label">Сенсор прискорення</span>
+                <div class="es-seg-row">
+                  <button type="button" data-es-sensor="auto" class="active">Авто</button>
+                  <button type="button" data-es-sensor="imu">Телефон G</button>
+                  <button type="button" data-es-sensor="gps">GPS</button>
+                  <button type="button" data-es-sensor="manual">Педаль</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="es-audio-row">
+              <label class="es-vol-wrap">
+                <span>Гучність <strong id="esVolumeVal">55%</strong></span>
+                <input type="range" id="esVolume" min="0" max="100" value="55" />
+              </label>
+              <label class="check-row es-bass-chk">
+                <input type="checkbox" id="esBassBoost" checked />
+                <span>Бас вихлопу (+6 дБ)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <dialog id="modalDialog" class="mp-dialog"></dialog>
     <div id="toast" class="mp-toast" role="status" aria-live="polite"></div>

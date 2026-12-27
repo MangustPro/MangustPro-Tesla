@@ -13,6 +13,7 @@ import { DirectRtcLink } from './player/direct-rtc.js';
 import { MangustAudio } from './player/audio.js';
 import { MangustTransport } from './player/transport.js';
 import { EngineSoundSynth } from './tools/engine-synth.js';
+import { mountEngineStudio } from './tools/engine-studio-ui.js';
 import { ALL_WIDGETS, WidgetsController } from './widgets/widgets.js';
 import { mountLaptopTester } from './tools/laptop-tester.js';
 
@@ -104,10 +105,12 @@ const runtime = {
   activeSplit: null,
   audioStreaming: false,
   gpsWeatherUpdated: false,
+  engine: { running: false, name: 'V8 Biturbo', rpm: 0, gear: 1 },
 };
 
 const audio = new MangustAudio();
 const engineSynth = new EngineSoundSynth();
+let engineStudio = null;
 const widgets = new WidgetsController();
 
 let videoWorker = null;
@@ -348,6 +351,9 @@ function handleServerJson(msg) {
       break;
     case 'voice_status':
       $('voiceStatus').textContent = msg.text || '';
+      break;
+    case 'imu':
+      engineSynth.pushPhoneImu(msg.g, msg.lat);
       break;
     case 'audio_status': {
       runtime.audioStreaming = Boolean(msg.active);
@@ -709,6 +715,7 @@ function renderWidgets() {
     onWidgetClick: (id) => {
       if (id === 'trip') openDrivePanel('trip');
       else if (id === 'tesla') openDrivePanel('vehicle');
+      else if (id === 'engine') engineStudio?.open();
       else if (id === 'phone') openAppDrawer('connect');
       else if (id === 'music') {
         const musicApp = runtime.apps.find((a) => /music|spotify|youtube/i.test(a.id));
@@ -1445,6 +1452,8 @@ function bindUi() {
 
   $('btnBrandMenu').onclick = () => openAppDrawer('connect');
   $('btnConnStatus').onclick = () => openAppDrawer('connect');
+  $('btnTopEngine')?.addEventListener('click', () => engineStudio?.open());
+  $('btnOpenEngineStudio')?.addEventListener('click', () => { closeDrivePanels(); engineStudio?.open(); });
   $('btnShadeHandle').onclick = () => openDrivePanel('notifications');
   $('btnOpenDrawer').onclick = () => openAppDrawer(runtime.connected ? 'apps' : 'connect');
   $('btnCloseDrawer').onclick = closeAppDrawer;
@@ -1541,14 +1550,61 @@ function bindUi() {
     renderTripPanel(); renderWidgets();
   };
 
+  const syncEngineChrome = () => {
+    const running = engineSynth.isRunning();
+    const p = engineSynth.getProfile();
+    const s = engineSynth.getState();
+    runtime.engine = { running, name: p.shortName, rpm: s.rpm, gear: s.gear };
+    const pill = $('btnTopEngine');
+    const lbl = $('topEngineLabel');
+    if (pill) pill.classList.toggle('running', running);
+    if (lbl) lbl.textContent = running ? `${p.shortName}` : 'Двигун';
+    $('btnEnginePreview').disabled = !running;
+    $('engineStatus').textContent = running
+      ? `Активний: ${p.name} (${p.hp}) · Працює у фоні з Waze/YouTube`
+      : '10 суперкарів · Віртуальна КПП · Простріли · G-сенсор телефона · 0 ₴.';
+    const radio = document.querySelector(`input[name="engineTone"][value="${running ? p.id : 'off'}"]`);
+    if (radio) radio.checked = true;
+    // Enable/disable zero-lag phone IMU G-sensor automatically when connected!
+    if (runtime.connected) {
+      const wantImu = running && ['auto', 'imu'].includes(engineSynth.getConfig().sensorSource);
+      sendControl({ cmd: 'set_imu', enabled: wantImu });
+    }
+    renderWidgets();
+  };
+
+  engineStudio = mountEngineStudio(engineSynth, {
+    onEngineChanged: syncEngineChrome,
+    onSensorSourceChanged: syncEngineChrome,
+    onStudioOpen: () => {
+      if (runtime.connected && engineSynth.isRunning()) sendControl({ cmd: 'set_imu', enabled: true });
+    },
+    onCalibrateImu: () => {
+      if (runtime.connected) {
+        sendControl({ cmd: 'calibrate_imu' });
+        showToast('G-сенсор телефона відкалібровано! Прискортесь прямо 1 раз.');
+      } else {
+        showToast('Підключіть Android для G-сенсора, або користуйтесь GPS / Педаллю');
+      }
+    },
+  });
+
   $('engineChoices').addEventListener('change', (e) => {
     const mode = e.target.value;
-    engineSynth.setMode(mode);
-    $('btnEnginePreview').disabled = mode === 'off';
-    $('engineStatus').textContent = mode === 'off' ? 'Звук вимкнено.' : `Активний тембр: ${mode.toUpperCase()}`;
+    engineSynth.setMode(mode, { playStart: true });
+    engineStudio?.sync();
+    syncEngineChrome();
   });
-  $('engineVolume').oninput = (e) => engineSynth.setVolume(Number(e.target.value));
+  $('engineVolume').oninput = (e) => {
+    engineSynth.setVolume(Number(e.target.value));
+    engineStudio?.sync();
+  };
   $('btnEnginePreview').onclick = () => engineSynth.previewRev();
+  $('btnEngineStopQuick')?.addEventListener('click', () => {
+    engineSynth.stop();
+    engineStudio?.sync();
+    syncEngineChrome();
+  });
 
   $('btnLaunchGemini').onclick = () => {
     sendControl({ cmd: 'launch_voice' });
@@ -1660,6 +1716,7 @@ function bindUi() {
 const urlParams = new URLSearchParams(location.search);
 const mobilePairCode = urlParams.get('pair');
 const phoneParam = urlParams.get('phone');
+const openEngineParam = urlParams.get('engine') === '1' || location.pathname.endsWith('/engine');
 
 if (mobilePairCode && /^\d{6}$/.test(mobilePairCode.replace(/\D/g, ''))) {
   mountMobilePairScreen(mobilePairCode);
@@ -1685,6 +1742,10 @@ if (mobilePairCode && /^\d{6}$/.test(mobilePairCode.replace(/\D/g, ''))) {
   } else {
     ensureZeroConfigPairing(false);
     renderAll();
+  }
+
+  if (openEngineParam) {
+    setTimeout(() => engineStudio?.open(), 120);
   }
 
   widgets.refreshExternal();

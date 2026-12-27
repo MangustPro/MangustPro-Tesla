@@ -11,6 +11,7 @@ export const ALL_WIDGETS = [
   { id: 'trip', name: 'Поїздка A/B', defaultSize: 'compact' },
   { id: 'music', name: 'Музика', defaultSize: 'compact' },
   { id: 'weather', name: 'Погода', defaultSize: 'compact' },
+  { id: 'engine', name: 'Звук двигуна (Студія)', defaultSize: 'compact' },
   { id: 'nbu', name: 'Курси НБУ', defaultSize: 'compact' },
 ];
 
@@ -24,6 +25,7 @@ const ICONS = {
   trip: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18 9 6m6 0 5 12M12 7v2m0 4v2m0 4v1"/></svg>',
   music: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
   weather: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 18a4 4 0 1 1 .5-8 5 5 0 0 1 9.4-1.5A4.8 4.8 0 1 1 18 18Z"/></svg>',
+  engine: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 12l5-5"/><circle cx="12" cy="12" r="2"/></svg>',
   nbu: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/></svg>',
 };
 
@@ -138,6 +140,17 @@ export class WidgetsController {
                 <div class="w-sub" style="margin-top:4px">${this.#weather.desc}</div>
               </div>
             </article>`;
+
+          case 'engine': {
+            const es = state.engine || {};
+            return `<article class="w-card ${sizeCls}" data-widget="engine">
+              <div class="w-head"><span>Engine Studio</span>${ICONS.engine}</div>
+              <div>
+                <div class="w-value" style="font-size:20px">${escapeHtml(es.running ? es.name : 'Вимкнено')}</div>
+                <div class="w-sub" style="margin-top:4px">${es.running ? `${es.rpm} RPM · Передача ${es.gear || 'N'}` : 'Натисніть для запуску суперкара'}</div>
+              </div>
+            </article>`;
+          }
 
           case 'nbu':
             return `<article class="w-card ${sizeCls}" data-widget="nbu">

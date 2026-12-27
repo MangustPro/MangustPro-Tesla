@@ -23,6 +23,7 @@ import pro.mangust.tesla.adb.LocalAdbClient
 import pro.mangust.tesla.data.DiagnosticsLog
 import pro.mangust.tesla.data.SettingsStore
 import pro.mangust.tesla.drive.MockLocationBridge
+import pro.mangust.tesla.drive.PhoneGForceSensor
 import pro.mangust.tesla.input.RemoteKeyboardService
 import pro.mangust.tesla.input.TouchService
 import pro.mangust.tesla.shell.ShellDisplayClient
@@ -60,6 +61,7 @@ class StreamingService : Service() {
     private lateinit var server: UnifiedStreamServer
     private lateinit var directSignaling: DirectSignalingClient
     private lateinit var locationBridge: MockLocationBridge
+    private lateinit var gForceSensor: PhoneGForceSensor
     private lateinit var adbClient: LocalAdbClient
     private lateinit var shellClient: ShellDisplayClient
     private lateinit var teslaController: TeslaController
@@ -84,6 +86,13 @@ class StreamingService : Service() {
         instance = this
         settings = SettingsStore(this)
         locationBridge = MockLocationBridge(this)
+        gForceSensor = PhoneGForceSensor(this) { fwdG, latG ->
+            sendJsonToClients(JSONObject().apply {
+                put("type", "imu")
+                put("g", fwdG.toDouble())
+                put("lat", latG.toDouble())
+            })
+        }
         adbClient = LocalAdbClient(this)
         teslaController = TeslaController(this, settings)
         wakeWord = WakeWordEngine(this) {
@@ -414,6 +423,10 @@ class StreamingService : Service() {
                 }
             }
             "launch_voice" -> launchVoiceAssistant()
+            "set_imu" -> {
+                if (json.optBoolean("enabled", false)) gForceSensor.start() else gForceSensor.stop()
+            }
+            "calibrate_imu" -> gForceSensor.calibrate()
             "vehicle_command" -> {
                 teslaController.executeCommand(json.optString("action")) { ok, message ->
                     client.sendBinary(Protocol.encodeServerJson(JSONObject().apply {
@@ -533,6 +546,7 @@ class StreamingService : Service() {
         wakeWord.stop()
         shellClient.stop()
         locationBridge.disable()
+        gForceSensor.stop()
         adbClient.close()
         if (::directSignaling.isInitialized) directSignaling.stop()
         server.stop()
