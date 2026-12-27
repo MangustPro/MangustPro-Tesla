@@ -354,7 +354,7 @@ export const ENGINE_PROFILES = [
   },
 ];
 
-// Inline 48 kHz AudioWorkletProcessor: True 720-degree 4-stroke combustion pulse-train + exhaust waveguide!
+// Inline 48 kHz AudioWorkletProcessor: Zero-Mean Bipolar 720-degree 4-Stroke Combustion + Exhaust DSP
 const WORKLET_CODE = `
 class MangustCombustionProcessor extends AudioWorkletProcessor {
   constructor() {
@@ -369,21 +369,27 @@ class MangustCombustionProcessor extends AudioWorkletProcessor {
     this.subWeight = 0.6;
     this.noiseMix = 0.3;
     this.isEv = false;
-
-    // 4 overlapping combustion pulse envelopes + exhaust pipe waveguide
-    this.pulseEnv = 0;
-    this.pulseFast = 0;
-    this.subPhase = 0;
-    this.evPhase1 = 0;
-    this.evPhase2 = 0;
-    this.evPhase3 = 0;
-    this.resonatorY1 = 0;
-    this.resonatorY2 = 0;
     this.pipeFreq = 160;
     this.pipeDecay = 0.87;
+
+    // 8 concurrent bipolar combustion pressure-wave voices (zero DC!)
+    this.vAmp = new Float32Array(8);
+    this.vPhase = new Float32Array(8);
+    this.vFreq = new Float32Array(8);
+    this.vDecay = new Float32Array(8);
+    this.vIdx = 0;
+
+    // Phase-locked crankshaft/firing harmonic oscillators (guaranteed rich continuous roar!)
+    this.phSub = 0;
+    this.phFund = 0;
+    this.phH1 = 0;
+    this.phH2 = 0;
+    this.phH3 = 0;
+    this.phLope = 0;
+
+    // Exhaust turbulence noise & DC blocker state
     this.pink0 = 0; this.pink1 = 0; this.pink2 = 0;
-    this.delayBuf = new Float32Array(2048);
-    this.delayIdx = 0;
+    this.dcX1 = 0; this.dcY1 = 0;
 
     this.port.onmessage = (e) => {
       const m = e.data;
@@ -409,50 +415,46 @@ class MangustCombustionProcessor extends AudioWorkletProcessor {
     const out = outputs[0][0];
     if (!out) return true;
     const sr = sampleRate;
+    const TWO_PI = 6.28318530718;
     const rpm = Math.max(250, this.rpm);
     const thr = Math.max(0, Math.min(1, this.throttle));
     const cut = this.sparkCut > 0.5;
 
     if (this.isEv) {
-      const f = 55 + (rpm / 16000) * 580;
-      const step1 = (2 * Math.PI * f) / sr;
-      const step2 = (2 * Math.PI * f * 1.498) / sr;
-      const step3 = (2 * Math.PI * f * 2.996) / sr;
+      const f = 68 + (rpm / 16000) * 680;
+      const s1 = (TWO_PI * f) / sr;
+      const s2 = (TWO_PI * f * 1.498) / sr;
+      const s3 = (TWO_PI * f * 2.996) / sr;
       for (let i = 0; i < out.length; i++) {
-        this.evPhase1 += step1;
-        this.evPhase2 += step2;
-        this.evPhase3 += step3;
-        if (this.evPhase1 > 6.283185) this.evPhase1 -= 6.283185;
-        if (this.evPhase2 > 6.283185) this.evPhase2 -= 6.283185;
-        if (this.evPhase3 > 6.283185) this.evPhase3 -= 6.283185;
-        const s = Math.sin(this.evPhase1) * (0.48 + thr * 0.25)
-                + Math.sin(this.evPhase2) * (0.30 + thr * 0.22)
-                + Math.sin(this.evPhase3) * (0.14 + thr * 0.26);
-        out[i] = Math.tanh(s * (1.2 + thr * 0.7)) * 0.82;
+        this.phFund = (this.phFund + s1) % TWO_PI;
+        this.phH1 = (this.phH1 + s2) % TWO_PI;
+        this.phH2 = (this.phH2 + s3) % TWO_PI;
+        const s = Math.sin(this.phFund) * (0.45 + thr * 0.25)
+                + Math.sin(this.phH1) * (0.28 + thr * 0.24)
+                + Math.sin(this.phH2) * (0.14 + thr * 0.28);
+        out[i] = Math.tanh(s * (1.3 + thr * 0.6)) * 0.72;
       }
       return true;
     }
 
-    // Degrees per sample in a 720-degree 4-stroke cycle: (RPM / 60) * 360 / sr
-    const degPerSample = (rpm * 6.0) / sr;
-    const fireHz = (rpm / 60) * (this.angles.length / 2);
-    const subStep = (2 * Math.PI * Math.max(22, fireHz * 0.5)) / sr;
-
-    // 2-pole exhaust body resonator tuned near pipeFreq + slight RPM pull
-    const resF = Math.min(sr * 0.35, this.pipeFreq * (1 + (rpm / 9000) * 0.45));
-    const r = Math.min(0.96, 0.78 + this.pipeDecay * 0.16);
-    const cosW = Math.cos((2 * Math.PI * resF) / sr);
-    const a1 = -2 * r * cosW;
-    const a2 = r * r;
-
-    // Short exhaust pipe waveguide delay (creates authentic metallic hollow exhaust tone!)
-    const delaySamples = Math.max(12, Math.min(1800, Math.round(sr / Math.max(40, resF * 1.5))));
-    const pulseDecayMain = Math.exp(-1 / (sr * (0.0045 + (1 - this.pulseSharpness) * 0.0085)));
-    const pulseDecayFast = Math.exp(-1 / (sr * (0.0009 + (1 - this.pulseSharpness) * 0.0018)));
-
     const nCyl = this.angles.length;
     const angles = this.angles;
     const weights = this.weights;
+    const degPerSample = (rpm * 6.0) / sr;
+    const crankHz = rpm / 60;
+    const fireHz = Math.max(22, crankHz * (nCyl / 2));
+
+    // Harmonic steps (locked to cylinder firing order + crankshaft lope!)
+    const stepSub  = (TWO_PI * Math.max(24, fireHz * 0.5)) / sr;
+    const stepFund = (TWO_PI * fireHz) / sr;
+    const stepH1   = (TWO_PI * Math.min(sr * 0.4, fireHz * (nCyl === 5 ? 1.6 : 1.5))) / sr;
+    const stepH2   = (TWO_PI * Math.min(sr * 0.4, fireHz * 2.0)) / sr;
+    const stepH3   = (TWO_PI * Math.min(sr * 0.4, fireHz * (2.5 + this.pulseSharpness * 1.5))) / sr;
+    const stepLope = (TWO_PI * Math.max(4, crankHz * 0.5)) / sr;
+
+    const rpmNorm = Math.min(1, rpm / 9000);
+    const pulseBaseFreq = Math.min(2600, this.pipeFreq * (1 + rpmNorm * 1.15) + thr * 280);
+    const pulseDecay = Math.exp(-1 / (sr * (0.004 + (1 - this.pulseSharpness) * 0.007)));
 
     for (let i = 0; i < out.length; i++) {
       const prevDeg = this.crankDeg;
@@ -460,52 +462,72 @@ class MangustCombustionProcessor extends AudioWorkletProcessor {
       const wrapped = nextDeg >= 720;
       if (wrapped) nextDeg -= 720;
 
-      // Trigger combustion impulse whenever crankshaft crosses any cylinder's firing angle
+      // Trigger bipolar damped pressure-wave voice on every cylinder ignition!
       for (let c = 0; c < nCyl; c++) {
         const ang = angles[c];
         const crossed = wrapped ? (ang >= prevDeg || ang < nextDeg) : (ang >= prevDeg && ang < nextDeg);
         if (crossed && !cut) {
-          // Stochastic +/-9% cycle-to-cycle variation (makes it sound ALIVE like real fuel combustion!)
-          const jitter = 0.91 + Math.random() * 0.18;
-          const amp = (weights[c] || 1.0) * jitter * (0.55 + thr * 0.65);
-          this.pulseEnv += amp;
-          this.pulseFast += amp * (0.75 + this.pulseSharpness * 0.95);
+          const jitter = 0.88 + Math.random() * 0.24;
+          const slot = this.vIdx & 7;
+          this.vIdx++;
+          this.vAmp[slot] = (weights[c] || 1.0) * jitter * (0.48 + thr * 0.52);
+          this.vPhase[slot] = 0;
+          this.vFreq[slot] = (TWO_PI * pulseBaseFreq * (0.94 + Math.random() * 0.12)) / sr;
+          this.vDecay[slot] = pulseDecay;
         }
       }
       this.crankDeg = nextDeg;
 
-      this.pulseEnv *= pulseDecayMain;
-      this.pulseFast *= pulseDecayFast;
+      // Sum active bipolar cylinder combustion impulses (guaranteed AC zero-mean!)
+      let impulseSum = 0;
+      for (let v = 0; v < 8; v++) {
+        const a = this.vAmp[v];
+        if (a > 0.001) {
+          const ph = this.vPhase[v];
+          // Sharp pressure burst + 2nd harmonic bark
+          impulseSum += a * (Math.sin(ph) + 0.45 * Math.sin(ph * 2.0));
+          this.vPhase[v] = ph + this.vFreq[v];
+          this.vAmp[v] = a * this.vDecay[v];
+        }
+      }
 
-      // Pink-weighted exhaust gas turbulence modulated by combustion pulse
+      // Advance phase-locked engine harmonic body
+      this.phSub  += stepSub;  if (this.phSub  > TWO_PI) this.phSub  -= TWO_PI;
+      this.phFund += stepFund; if (this.phFund > TWO_PI) this.phFund -= TWO_PI;
+      this.phH1   += stepH1;   if (this.phH1   > TWO_PI) this.phH1   -= TWO_PI;
+      this.phH2   += stepH2;   if (this.phH2   > TWO_PI) this.phH2   -= TWO_PI;
+      this.phH3   += stepH3;   if (this.phH3   > TWO_PI) this.phH3   -= TWO_PI;
+      this.phLope += stepLope; if (this.phLope > TWO_PI) this.phLope -= TWO_PI;
+
+      // Idle crankshaft lope modulation (strong V8/Boxer rumble at low RPM)
+      const lopeDepth = (1 - rpmNorm * 0.7) * (nCyl === 8 || nCyl === 4 ? 0.34 : 0.14);
+      const lopeEnv = 1 + Math.sin(this.phLope) * lopeDepth;
+
+      // Saw-like warm harmonic body (all zero-mean!)
+      const body =
+        Math.sin(this.phSub)  * (this.subWeight * 0.48) +
+        Math.sin(this.phFund) * 0.44 +
+        Math.sin(this.phH1)   * (0.28 + thr * 0.22) +
+        Math.sin(this.phH2)   * (0.20 + thr * 0.24 + this.pulseSharpness * 0.14) +
+        Math.sin(this.phH3)   * (0.10 + thr * 0.22 + rpmNorm * 0.18);
+
+      // Exhaust gas turbulence noise modulated by firing cycle
       const white = Math.random() * 2 - 1;
-      this.pink0 = 0.992 * this.pink0 + white * 0.045;
-      this.pink1 = 0.960 * this.pink1 + white * 0.085;
-      this.pink2 = 0.850 * this.pink2 + white * 0.16;
-      const gasNoise = (this.pink0 + this.pink1 + this.pink2) * (0.25 + this.pulseEnv * 0.55) * this.noiseMix;
+      this.pink0 = 0.990 * this.pink0 + white * 0.05;
+      this.pink1 = 0.950 * this.pink1 + white * 0.10;
+      this.pink2 = 0.820 * this.pink2 + white * 0.18;
+      const noise = (this.pink0 + this.pink1 + this.pink2) * this.noiseMix * (0.35 + thr * 0.75);
 
-      // Sub-harmonic exhaust throb locked to half firing order
-      this.subPhase += subStep;
-      if (this.subPhase > 6.283185) this.subPhase -= 6.283185;
-      const subWave = Math.sin(this.subPhase) * this.subWeight * (0.38 + thr * 0.42);
+      const cutGain = cut ? 0.12 : 1.0;
+      const raw = (impulseSum * 0.52 + body * lopeEnv * (0.55 + thr * 0.55) + noise) * cutGain;
 
-      // Raw cylinder excitation -> 2-pole exhaust chamber resonator
-      const excite = (this.pulseEnv * 0.72 + this.pulseFast * 0.68 - 0.35 * (0.4 + thr * 0.4)) + gasNoise;
-      const resOut = excite * (1 - r) - a1 * this.resonatorY1 - a2 * this.resonatorY2;
-      this.resonatorY2 = this.resonatorY1;
-      this.resonatorY1 = Math.max(-4, Math.min(4, resOut));
+      // Warm asymmetrical exhaust saturation + strict 1-pole DC blocker (y[n] = x[n] - x[n-1] + 0.995*y[n-1])
+      const sat = Math.tanh((raw + 0.10 * raw * raw) * (1.45 + thr * 0.75));
+      const dcBlocked = sat - this.dcX1 + 0.995 * this.dcY1;
+      this.dcX1 = sat;
+      this.dcY1 = dcBlocked;
 
-      // Exhaust tailpipe waveguide comb reflection (gives real metal pipe bark & overrun hollowness!)
-      const readIdx = (this.delayIdx - delaySamples + 2048) & 2047;
-      const delayed = this.delayBuf[readIdx];
-      const pipeMix = resOut * 0.78 + delayed * (0.28 + (1 - thr) * 0.14);
-      this.delayBuf[this.delayIdx] = Math.max(-3, Math.min(3, pipeMix));
-      this.delayIdx = (this.delayIdx + 1) & 2047;
-
-      // Warm asymmetrical saturation -> punchy, full-bodied output
-      const combined = pipeMix * (1.25 + thr * 0.85) + subWave + this.pulseFast * 0.34 * this.pulseSharpness;
-      const asym = combined + 0.12 * combined * combined;
-      out[i] = Math.tanh(asym * 1.45) * 0.88;
+      out[i] = Math.max(-0.95, Math.min(0.95, dcBlocked * 0.82));
     }
     return true;
   }
@@ -631,13 +653,18 @@ export class EngineSoundSynth {
       return 0;
     }
     this.#analyser.getByteTimeDomainData(this.#waveData);
+    // Compute AC-only RMS (subtract mean so flat DC can NEVER fake an active audio signal!)
+    let mean = 0;
+    for (let i = 0; i < this.#waveData.length; i++) mean += this.#waveData[i];
+    mean /= this.#waveData.length;
+
     let sumSq = 0;
     const step = this.#waveData.length / targetArr.length;
     for (let i = 0; i < targetArr.length; i++) {
       const v = this.#waveData[Math.floor(i * step)];
-      targetArr[i] = v;
-      const n = (v - 128) / 128;
-      sumSq += n * n;
+      targetArr[i] = Math.max(0, Math.min(255, Math.round(128 + (v - mean))));
+      const ac = (v - mean) / 128;
+      sumSq += ac * ac;
     }
     return Math.sqrt(sumSq / targetArr.length);
   }
@@ -951,7 +978,12 @@ export class EngineSoundSynth {
 
     this.#noiseBuffer = makeNoiseBuffer(ctx, 2.2);
 
-    // Master chain: Cabin Filter -> Bass Shelf -> Master Gain -> Soft Limiter -> Analyser -> Speakers
+    // Master chain: Hardware 32Hz DC-Blocker Highpass -> Cabin Filter -> Bass Shelf -> Master -> Limiter -> Analyser -> Speakers
+    const dcBlockHp = ctx.createBiquadFilter();
+    dcBlockHp.type = 'highpass';
+    dcBlockHp.frequency.value = 32;
+    dcBlockHp.Q.value = 0.7;
+
     this.#cabinFilter = ctx.createBiquadFilter();
     this.#cabinFilter.type = 'lowpass';
     this.#cabinFilter.Q.value = 0.7;
@@ -975,7 +1007,8 @@ export class EngineSoundSynth {
     this.#analyser.fftSize = 256;
     this.#analyser.smoothingTimeConstant = 0.55;
 
-    this.#cabinFilter
+    dcBlockHp
+      .connect(this.#cabinFilter)
       .connect(this.#bassShelf)
       .connect(this.#master)
       .connect(this.#compressor)
@@ -1005,7 +1038,7 @@ export class EngineSoundSynth {
       .connect(this.#midFormant)
       .connect(this.#hiFormant)
       .connect(this.#throttleFilter)
-      .connect(this.#cabinFilter);
+      .connect(dcBlockHp);
 
     // Instant fallback oscillators (audible immediately at t=0ms while AudioWorklet compiles ~15ms!)
     this.#fallbackGain = ctx.createGain();
