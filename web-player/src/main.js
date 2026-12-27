@@ -1567,7 +1567,7 @@ function bindUi() {
     if (radio) radio.checked = true;
     // Enable/disable zero-lag phone IMU G-sensor automatically when connected!
     if (runtime.connected) {
-      const wantImu = running && ['auto', 'imu'].includes(engineSynth.getConfig().sensorSource);
+      const wantImu = running && engineSynth.getConfig().sensorSource === 'imu';
       sendControl({ cmd: 'set_imu', enabled: wantImu });
     }
     renderWidgets();
