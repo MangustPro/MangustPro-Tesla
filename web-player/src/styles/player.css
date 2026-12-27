@@ -1479,18 +1479,26 @@ body.drawer-open .laptop-pill-wrap {
   background: linear-gradient(135deg, #1b1e2b, #12151f);
 }
 .es-car-thumb {
-  width: 118px;
-  height: 56px;
+  width: 124px;
+  height: 66px;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 80%, rgba(255, 255, 255, 0.06), #090a0e);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: #090a0e;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   display: grid;
   place-items: center;
   flex-shrink: 0;
   overflow: hidden;
 }
 .es-car-svg { width: 100%; height: 100%; display: block; }
-.es-car-photo { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 10px; }
+.es-car-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 60%;
+  display: block;
+  border-radius: 10px;
+  filter: contrast(1.08) saturate(1.1);
+}
 .es-car-card-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .es-car-card-copy strong { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .es-car-card-copy span { font-size: 12px; color: rgba(255, 255, 255, 0.62); }
@@ -1677,12 +1685,11 @@ body.drawer-open .laptop-pill-wrap {
   box-shadow: 0 0 0 1px var(--car-accent, #ff5e2b), 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 .es-garage-art {
-  height: 76px;
+  height: 112px;
   border-radius: 12px;
-  background: radial-gradient(circle at 50% 85%, color-mix(in srgb, var(--car-accent, #ff5e2b) 16%, transparent), #0a0c12);
-  display: grid;
-  place-items: center;
-  padding: 4px;
+  background: #0a0c12;
+  overflow: hidden;
+  padding: 0;
 }
 .es-garage-info { display: flex; flex-direction: column; gap: 3px; }
 .es-garage-top { display: flex; justify-content: space-between; align-items: center; }
